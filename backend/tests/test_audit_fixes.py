@@ -161,7 +161,7 @@ def test_failed_item_holds_quota_and_blocks_duplicate_batch(client, fake_binance
     create_member(client, h, "f2_m1")
     _import_and_compute(client, h, PERIOD, "f2_m1")  # root L1 18% = 180
 
-    r = client.put(f"/api/v1/payouts/address/{t['leader_node_id']}", json={"address": "TAddrF2xxxxxxxxxxxxxxxxxxxxxxxxxx", "chain": "TRC20"}, headers=h)
+    r = client.put(f"/api/v1/payouts/address/{t['leader_node_id']}", json={"address": "T4tPbWL1qAxDFGpoPQ6yurpMFEko3U41KA", "chain": "TRC20"}, headers=h)
     assert r.status_code == 200, r.text
     r = client.put(
         "/api/v1/payouts/exchange-config",
@@ -206,7 +206,7 @@ def test_cancelled_failed_batch_releases_quota_and_cannot_retry(client, fake_bin
     h = login(client, "leader_f2b", "leader-pass")
     create_member(client, h, "f2b_m1")
     _import_and_compute(client, h, PERIOD, "f2b_m1")
-    client.put(f"/api/v1/payouts/address/{t['leader_node_id']}", json={"address": "TAddrF2Bxxxxxxxxxxxxxxxxxxxxxxxxx", "chain": "TRC20"}, headers=h)
+    client.put(f"/api/v1/payouts/address/{t['leader_node_id']}", json={"address": "T95CvojQN7X6ePHzcw9xvZH8n7BtY3Dakj", "chain": "TRC20"}, headers=h)
     client.put(
         "/api/v1/payouts/exchange-config",
         json={"exchange": "binance", "api_key": "test-key-12345678", "api_secret": "test-secret-12345678"},
@@ -318,8 +318,8 @@ def test_platform_rule_template_applies_to_tenant_compute(client):
 def test_recompute_blocked_by_open_payout_batch(client):
     admin, t, h, a, b, username = _chain(client, "f5")
     _import_and_compute(client, h, PERIOD, username)
-    client.put(f"/api/v1/payouts/address/{t['leader_node_id']}", json={"address": "TAddrF5xxxxxxxxxxxxxxxxxxxxxxxxxx", "chain": "TRC20"}, headers=h)
-    client.put(f"/api/v1/payouts/address/{a}", json={"address": "TAddrF5Bxxxxxxxxxxxxxxxxxxxxxxxxx", "chain": "TRC20"}, headers=h)
+    client.put(f"/api/v1/payouts/address/{t['leader_node_id']}", json={"address": "TE89FEzw3v6qBNcByUCo5GcuTrc73UWH3J", "chain": "TRC20"}, headers=h)
+    client.put(f"/api/v1/payouts/address/{a}", json={"address": "TBK6aXPUisfiaM5WC1Pn675gzj3CYufzL1", "chain": "TRC20"}, headers=h)
 
     r = client.post("/api/v1/payouts/batches", json={"period": PERIOD, "channel": "manual"}, headers=h)
     assert r.status_code == 200, r.text

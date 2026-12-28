@@ -15,6 +15,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from ..deps import audit
+from ..locks import advisory_xact_lock
 from ..models import (
     CarryForward,
     CommissionEntry,
@@ -274,6 +275,7 @@ def settle_balance(
 
 def compute_period(db: Session, tenant_id: int, period: str, actor_user_id: int | None = None) -> PeriodSummary:
     """计算某租户某周期的全部佣金并落台账。重算会覆盖未打款周期的旧结果。"""
+    advisory_xact_lock(db, "commission_compute", tenant_id, period)
     cfg = load_effective_config(db, tenant_id)
 
     settlements = {

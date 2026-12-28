@@ -91,7 +91,7 @@ def test_batch_concentration_and_spike_flag(client, monkeypatch):
     )
     assert _d(s["pool_total"]) == _d("2000")
 
-    for node, addr in ((t["leader_node_id"], "TAnRootAddrxxxxxxxxxxxxxxxxxxxxxxx"), (a, "TAnChildAddrxxxxxxxxxxxxxxxxxxxxxx")):
+    for node, addr in ((t["leader_node_id"], "TUrZM8Es5LNyhY8bbgnHjnzZozL3BLzF5z"), (a, "TZ3NgRdQc9wr6fbnxDqGkdTLLjmGgm9pNh")):
         r = client.put(f"/api/v1/payouts/address/{node}", json={"address": addr}, headers=h)
         assert r.status_code == 200, r.text
 
@@ -154,7 +154,7 @@ def test_risk_scan_includes_payout_anomalies(client, monkeypatch):
         [{"investor_account": "AS-1", "member_username": "as_a", "net_profit": "5000", "performance_fee": "1000"}],
     )
     # 两个节点都绑同一个地址 → 共享地址（设地址时已有一条旗标），且批次含地址复用
-    addr = "TAsSharedAddrxxxxxxxxxxxxxxxxxxxxxx"
+    addr = "TPoc2qqLQPo6JZfQN9jSa5fnG7uxguhYnR"
     for node in (a["node_id"],):
         client.put(f"/api/v1/payouts/address/{node}", json={"address": addr}, headers=h)
     # 只给根节点绑地址 + 同地址的另一个节点（同一租户内）
@@ -253,7 +253,7 @@ def test_risk_clusters_groups_shared_address_and_account(client):
     n1 = create_member(client, h1, "cl_1")["node_id"]
     n2 = create_member(client, h2, "cl_2")["node_id"]
 
-    addr = "TClusterAddrxxxxxxxxxxxxxxxxxxxxxx"
+    addr = "TW6K1i2wH6WbVev7Bk27uLv71cLMBCSXoG"
     assert client.put(f"/api/v1/payouts/address/{n1}", json={"address": addr}, headers=h1).status_code == 200
     assert client.put(f"/api/v1/payouts/address/{n2}", json={"address": addr}, headers=h2).status_code == 200
     for h, node in ((h1, n1), (h2, n2)):

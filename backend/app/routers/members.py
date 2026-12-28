@@ -6,6 +6,7 @@
 """
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import AdminSessionLocal
@@ -88,11 +89,15 @@ def create_member(body: MemberCreate, user: User = Depends(require_tenant_member
         display_name=body.display_name or body.username,
     )
     db.add(new_user)
-    db.flush()
-    node = MemberNode(tenant_id=tenant_id, user_id=new_user.id, parent_id=parent.id)
-    db.add(node)
-    audit(db, tenant_id, user.id, "member.create", f"username={new_user.username} parent={parent.id}")
-    db.commit()
+    try:
+        db.flush()
+        node = MemberNode(tenant_id=tenant_id, user_id=new_user.id, parent_id=parent.id)
+        db.add(node)
+        audit(db, tenant_id, user.id, "member.create", f"username={new_user.username} parent={parent.id}")
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="用户名已存在") from exc
     db.refresh(node)
     return _member_out(node, new_user)
 

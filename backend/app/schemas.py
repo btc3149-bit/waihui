@@ -41,8 +41,8 @@ class TenantPatch(BaseModel):
     status: Literal["active", "disabled"] | None = None
     platform_route: Literal["cascade", "escrow"] | None = None
     billing_plan: Literal["free", "pro", "enterprise"] | None = None
-    max_members: int | None = None
-    max_nodes: int | None = None
+    max_members: int | None = Field(default=None, ge=0)
+    max_nodes: int | None = Field(default=None, ge=1)
 
 
 class RuleConfigIn(BaseModel):

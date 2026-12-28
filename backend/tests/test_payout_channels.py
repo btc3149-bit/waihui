@@ -60,7 +60,7 @@ def fake_binance(monkeypatch):
         srv.server_close()
 
 
-def _prepare(client, chain="TRC20", address="TAddrLeaderxxxxxxxxxxxxxxxxxxxxxxxx"):
+def _prepare(client, chain="TRC20", address="TGNuupnsPg6byUQhRYSdFpQTXcURBUxZma"):
     """建租户 -> 成员 m1 挂账户 -> 导入业绩费 1000 -> 计算 -> 给团队长根节点绑地址。"""
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-p", "leader_p")
@@ -98,7 +98,7 @@ def test_manual_channel_export_and_confirm(client):
     r = client.get(f"/api/v1/payouts/batches/{batch['id']}/export.csv", headers=h)
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
     csv = r.text
-    assert "TAddrLeaderxxxxxxxxxxxxxxxxxxxxxxxx" in csv or "TAddrLeader" in csv
+    assert "TGNuupnsPg6byUQhRYSdFpQTXcURBUxZma" in csv or "TAddrLeader" in csv
     assert csv.splitlines()[0] == "item_id,member_node_id,chain,address,amount_usdt"
 
     r = client.post(f"/api/v1/payouts/batches/{batch['id']}/execute", json={"tx_ref": "manual-tx-1"}, headers=h)
@@ -159,7 +159,7 @@ def test_exchange_channel_signs_and_submits(client, fake_binance):
     assert cap["api_key"] == "test-key-12345678"
     qs = parse_qs(parsed.query)
     assert qs["coin"] == ["USDT"] and qs["network"] == ["TRX"] and qs["amount"] == ["10"]
-    assert qs["address"] == ["TAddrLeaderxxxxxxxxxxxxxxxxxxxxxxxx"]
+    assert qs["address"] == ["TGNuupnsPg6byUQhRYSdFpQTXcURBUxZma"]
     assert qs["clientOrderId"] == [f"fx-{batch['id']}-{item['id']}"]
     sig = qs["signature"][0]
     query = parsed.query.rsplit("&signature=", 1)[0]

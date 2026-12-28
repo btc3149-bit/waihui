@@ -29,7 +29,14 @@ class Settings:
         # 生产环境设 DATABASE_APP_URL=postgresql+psycopg2://forex_app:<FOREX_APP_PASSWORD>@host/db
         # 测试环境不设（用 superuser 连库，绕过 RLS）
         self.database_app_url = os.environ.get("DATABASE_APP_URL", "")
-        self.jwt_secret = os.environ.get("JWT_SECRET", "dev-secret-change-me")
+        # 非开发环境必须显式配置 JWT_SECRET，禁止使用可预测的默认值（否则可离线伪造任意令牌）
+        self.env = os.environ.get("APP_ENV", os.environ.get("ENV", "dev")).strip().lower()
+        jwt_secret = os.environ.get("JWT_SECRET", "").strip()
+        if not jwt_secret:
+            if self.env not in ("dev", "development", "local", "test"):
+                raise RuntimeError("非开发环境必须设置 JWT_SECRET（禁止使用可预测的默认密钥）")
+            jwt_secret = "dev-secret-change-me"
+        self.jwt_secret = jwt_secret
         self.jwt_expire_hours = int(os.environ.get("JWT_EXPIRE_HOURS", "24"))
         self.address_cooldown_hours = int(os.environ.get("ADDRESS_COOLDOWN_HOURS", "48"))
         self.first_payout_cap = Decimal(os.environ.get("FIRST_PAYOUT_CAP", "10"))
