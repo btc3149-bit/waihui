@@ -53,11 +53,18 @@ python -m mt5_connector push --config config.toml --period auto
 前提：投资者账户已在子端「交易账户」挂到成员名下（`broker + 账户号`）。connector 只带账户号，
 主系统按挂载关系解析归属；有未挂载账户时整单拒绝（400，不会把钱记错人）。
 
-## 5. 定时任务（每月 1 日跑上月）
+## 5. 定时任务（每日 02:00 跑上月）
+
+`--period auto` 取上一个自然月，每日运行靠幂等跳过已推送的周期；券商晚入账时后续日期会自动补上。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\register_task.ps1 -ConnectorDir C:\forex-connector
 ```
+
+脚本要求 `ConnectorDir` 下已有 `mt5_connector\` 和 `config.toml`，注册前用 `Get-Command` 解析 Python 绝对路径
+（计划任务不继承当前终端的 PATH）。注册任务的账户需要有创建计划任务的权限（通常为管理员 PowerShell）。
+`setx` 设置的环境变量对已缓存的计划任务进程不一定立即生效，首次运行前请重新登录或重启 Task Scheduler 服务。
+默认注册为当前用户的交互式登录（Interactive）任务，VPS 需保持该用户已登录；需要注销后仍运行时，请在管理员 PowerShell 中用 `-User` / `-RunLevel` 另行注册。
 
 ## 6. 识别规则（可调，不必改代码）
 
@@ -68,6 +75,10 @@ powershell -ExecutionPolicy Bypass -File windows\register_task.ps1 -ConnectorDir
 - 负数/零金额、非余额类成交、识别不出账号的入账一律跳过并在日志里报告
 
 不同券商注释格式不一样时，只改 `config.toml` 的正则即可，核心系统不动。
+
+> 时区提示：MT5 的 `history_deals_get` 起止时间按券商服务器时间解释（多数券商为 UTC+2/+3），
+> 与本机时区可能相差数小时，月初/月末边界附近的入账可能落入相邻周期的查询窗口；
+> 若对账出现跨月差异，请核对券商服务器时区偏移。
 
 ## 本机（macOS）联调
 
