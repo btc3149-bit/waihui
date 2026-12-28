@@ -22,16 +22,16 @@ def read_master_deals(
     except ImportError as exc:  # pragma: no cover - 仅 Windows 可装
         raise RuntimeError("未安装 MetaTrader5 包（仅 Windows 支持）：pip install MetaTrader5") from exc
 
-    ok = mt5.initialize(
-        path=terminal_path,
-        login=int(login),
-        password=password,
-        server=server,
-        timeout=60_000,
-    )
-    if not ok:
-        raise RuntimeError(f"MT5 初始化/登录失败：{mt5.last_error()}")
     try:
+        ok = mt5.initialize(
+            path=terminal_path,
+            login=int(login),
+            password=password,
+            server=server,
+            timeout=60_000,
+        )
+        if not ok:
+            raise RuntimeError(f"MT5 初始化/登录失败：{mt5.last_error()}")
         deals = mt5.history_deals_get(date_from, date_to)
         if deals is None:
             raise RuntimeError(f"MT5 history_deals_get 失败：{mt5.last_error()}")
