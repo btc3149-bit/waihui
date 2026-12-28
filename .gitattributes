@@ -1,0 +1,3 @@
+# 统一换行：仓库内用 LF；Windows 检出也保持 LF（bash 脚本依赖）
+* text=auto eol=lf
+*.sh text eol=lf

@@ -1,0 +1,198 @@
+-- RLS 加固迁移：在数据库层强制租户隔离。
+-- 执行方式：
+--   psql -h 127.0.0.1 -p 55432 -U forex -d forex -f migrations/001_rls.sql
+-- 或：
+--   cd backend && python -m app.migrate_rls
+
+-- ============================================================
+-- 1. 应用角色：forex_app（不 superuser、不 BYPASSRLS）
+-- ============================================================
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'forex_app') THEN
+        CREATE ROLE forex_app LOGIN PASSWORD 'change-me' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION;
+    END IF;
+END
+$$;
+
+-- 给 forex_app 授予 schema 和序列的默认权限
+GRANT USAGE ON SCHEMA public TO forex_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO forex_app;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO forex_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO forex_app;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO forex_app;
+
+-- ============================================================
+-- 2. 启用 RLS：所有带 tenant_id 的业务表
+-- ============================================================
+-- tenants 表本身不带 tenant_id，不启用 RLS（所有角色都能看到租户列表）
+-- users / rule_configs / audit_logs 的 tenant_id 可空（超管/平台模板），策略需兼容 NULL
+
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_nodes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE trading_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE settlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE settlement_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE settlement_adjustments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rule_configs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE commission_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE carry_forwards ENABLE ROW LEVEL SECURITY;
+ALTER TABLE period_statements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE period_summaries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payout_addresses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payout_batches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payout_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_exchange_configs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform_settlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE risk_flags ENABLE ROW LEVEL SECURITY;
+-- tenant_api_credentials 不启用 RLS：它是 connector 认证表，
+-- 查询时还没设租户上下文（先有鸡还是先有蛋）；它的 tenant_id 只是归属标记
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE tier_histories ENABLE ROW LEVEL SECURITY;
+
+-- ============================================================
+-- 3. RLS 策略
+-- ============================================================
+-- 设计：
+--   - 如果会话设了 app.tenant_id（非空），只能看到该 tenant_id 的行
+--   - 如果会话没设 app.tenant_id（空或未设），能看到 tenant_id IS NULL 的行（超管/平台模板）
+--   - 超管走 NULL 路径，团队长/推广员走具体 tenant_id
+--
+-- 注意：current_setting('app.tenant_id', true) 的第二个参数 true 表示"缺失时不报错，返回 NULL"
+
+-- 通用的策略函数：会话设了 tenant_id 就按它过滤，没设就只看 NULL
+-- 用纯 SQL 函数（不需要 DECLARE/BEGIN，那是 PL/pgSQL 语法）
+CREATE OR REPLACE FUNCTION app_tenant_matches(row_tenant_id INT) RETURNS BOOL AS $$
+    SELECT CASE
+        WHEN current_setting('app.tenant_id', true) IS NULL OR current_setting('app.tenant_id', true) = ''
+        THEN row_tenant_id IS NULL
+        ELSE row_tenant_id = current_setting('app.tenant_id', true)::INT
+    END
+$$ LANGUAGE sql STABLE;
+
+-- 给每张表建 USING 策略（SELECT/UPDATE/DELETE 的可见性）和 WITH CHECK 策略（INSERT/UPDATE 的写入校验）
+
+-- users（tenant_id 可空）
+CREATE POLICY users_isolation ON users
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- member_nodes
+CREATE POLICY member_nodes_isolation ON member_nodes
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- trading_accounts
+CREATE POLICY trading_accounts_isolation ON trading_accounts
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- settlements
+CREATE POLICY settlements_isolation ON settlements
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- settlement_items
+CREATE POLICY settlement_items_isolation ON settlement_items
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- settlement_adjustments
+CREATE POLICY settlement_adjustments_isolation ON settlement_adjustments
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- rule_configs（tenant_id 可空）
+CREATE POLICY rule_configs_isolation ON rule_configs
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- commission_entries
+CREATE POLICY commission_entries_isolation ON commission_entries
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- carry_forwards
+CREATE POLICY carry_forwards_isolation ON carry_forwards
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- period_statements
+CREATE POLICY period_statements_isolation ON period_statements
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- period_summaries
+CREATE POLICY period_summaries_isolation ON period_summaries
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- payout_addresses
+CREATE POLICY payout_addresses_isolation ON payout_addresses
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- payout_batches
+CREATE POLICY payout_batches_isolation ON payout_batches
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- payout_items
+CREATE POLICY payout_items_isolation ON payout_items
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- tenant_exchange_configs
+CREATE POLICY tenant_exchange_configs_isolation ON tenant_exchange_configs
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- platform_settlements
+CREATE POLICY platform_settlements_isolation ON platform_settlements
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- risk_flags
+CREATE POLICY risk_flags_isolation ON risk_flags
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- tenant_api_credentials 不启用 RLS（见上方说明）
+
+-- audit_logs（tenant_id 可空）
+CREATE POLICY audit_logs_isolation ON audit_logs
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- tier_histories（晋级记录）
+CREATE POLICY tier_histories_isolation ON tier_histories
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
+-- ============================================================
+-- 4. 安全护栏
+-- ============================================================
+-- PostgreSQL 不支持 REVOKE ALTER/DROP/TRUNCATE（这些是 OWNER 权限）。
+-- forex_app 是非 OWNER 角色，天然不能 ALTER/DROP/TRUNCATE。
+-- 只需确保 tenants 表对 forex_app 只读（其他表已 GRANT SELECT/INSERT/UPDATE/DELETE）。
+REVOKE INSERT, UPDATE, DELETE ON tenants FROM forex_app;
+GRANT SELECT ON tenants TO forex_app;

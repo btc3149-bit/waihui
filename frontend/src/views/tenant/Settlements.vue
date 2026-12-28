@@ -1,0 +1,211 @@
+<template>
+  <el-card>
+    <div class="period-bar">
+      <span>周期</span>
+      <el-input v-model="period" placeholder="YYYY-MM" style="width: 130px" />
+      <span>券商</span>
+      <el-input v-model="broker" placeholder="如 BrokerA" style="width: 150px" />
+      <span>master 账户</span>
+      <el-input v-model="master" placeholder="可选" style="width: 150px" />
+      <el-button type="primary" :loading="saving" @click="submit">提交结算单</el-button>
+      <el-button type="success" :loading="computing" @click="compute">计算本期佣金</el-button>
+    </div>
+
+    <el-alert v-if="result" type="success" :closable="true" style="margin-bottom: 12px">
+      <template #title>
+        {{ result.period }} 已计算：池子 {{ fmt(result.pool_total) }} ｜ 级差 {{ fmt(result.grade_total) }} ｜ 匹配 {{ fmt(result.matching_total) }} ｜ 应付 {{ fmt(result.payable_total) }} ｜ 残差 {{ fmt(result.residual_total) }}
+      </template>
+    </el-alert>
+
+    <el-tabs v-model="tab">
+      <el-tab-pane label="投资人明细" name="items">
+        <el-table :data="items" border size="small">
+          <el-table-column label="investor 账户号" min-width="140">
+            <template #default="{ row }"><el-input v-model="row.investor_account" size="small" /></template>
+          </el-table-column>
+          <el-table-column label="归属成员" min-width="170">
+            <template #default="{ row }">
+              <el-select v-model="row.member_username" filterable allow-create default-first-option size="small" style="width: 100%">
+                <el-option v-for="m in members" :key="m.node_id" :label="m.username" :value="m.username" />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="本期净利润" min-width="120">
+            <template #default="{ row }"><el-input v-model="row.net_profit" size="small" /></template>
+          </el-table-column>
+          <el-table-column label="本期业绩费" min-width="120">
+            <template #default="{ row }"><el-input v-model="row.performance_fee" size="small" /></template>
+          </el-table-column>
+          <el-table-column label="HWM" width="80">
+            <template #default="{ row }"><el-switch v-model="row.hwm_flag" size="small" /></template>
+          </el-table-column>
+          <el-table-column width="70">
+            <template #default="{ $index }"><el-button size="small" type="danger" link @click="items.splice($index, 1)">删除</el-button></template>
+          </el-table-column>
+        </el-table>
+        <el-button size="small" style="margin-top: 8px" @click="addItem">+ 添加明细行</el-button>
+      </el-tab-pane>
+
+      <el-tab-pane label="调整项（回冲/更正）" name="adjustments">
+        <el-table :data="adjustments" border size="small">
+          <el-table-column label="归属成员" min-width="170">
+            <template #default="{ row }">
+              <el-select v-model="row.member_username" filterable allow-create default-first-option size="small" style="width: 100%">
+                <el-option v-for="m in members" :key="m.node_id" :label="m.username" :value="m.username" />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="类型" width="170">
+            <template #default="{ row }">
+              <el-select v-model="row.type" size="small">
+                <el-option label="出金冲正" value="withdrawal_reversal" />
+                <el-option label="结算修正" value="settlement_correction" />
+                <el-option label="更正" value="correction" />
+              </el-select>
+            </template>
+          </el-table-column>
+          <el-table-column label="金额（负数为回冲）" min-width="130">
+            <template #default="{ row }"><el-input v-model="row.amount" size="small" /></template>
+          </el-table-column>
+          <el-table-column label="关联周期" width="120">
+            <template #default="{ row }"><el-input v-model="row.related_period" size="small" placeholder="YYYY-MM" /></template>
+          </el-table-column>
+          <el-table-column label="备注" min-width="140">
+            <template #default="{ row }"><el-input v-model="row.note" size="small" /></template>
+          </el-table-column>
+          <el-table-column width="70">
+            <template #default="{ $index }"><el-button size="small" type="danger" link @click="adjustments.splice($index, 1)">删除</el-button></template>
+          </el-table-column>
+        </el-table>
+        <el-button size="small" style="margin-top: 8px" @click="addAdjustment">+ 添加调整项</el-button>
+      </el-tab-pane>
+
+      <el-tab-pane label="CSV 导入" name="csv">
+        <p class="muted">
+          列：record_type(默认 item),investor_account,member_username,net_profit,performance_fee,hwm_flag,adjustment_type,adjustment_amount,related_period,note
+        </p>
+        <el-input v-model="csv" type="textarea" :rows="8" style="font-family: monospace" placeholder="investor_account,member_username,net_profit,performance_fee,hwm_flag" />
+        <el-button type="primary" style="margin-top: 8px" :loading="saving" @click="submitCsv">导入 CSV</el-button>
+      </el-tab-pane>
+    </el-tabs>
+
+    <h4 style="margin-top: 18px">本期结算单</h4>
+    <el-table :data="list" v-loading="loading" stripe size="small">
+      <el-table-column prop="id" label="ID" width="60" />
+      <el-table-column prop="period" label="周期" width="100" />
+      <el-table-column prop="broker" label="券商" width="130" />
+      <el-table-column prop="master_account" label="master 账户" />
+      <el-table-column prop="source" label="来源" width="90" />
+      <el-table-column prop="created_at" label="导入时间" width="220" />
+    </el-table>
+  </el-card>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import api, { errMsg } from '../../api'
+import { currentPeriod, fmt } from '../../store'
+
+const period = ref(currentPeriod())
+const broker = ref('BrokerA')
+const master = ref('')
+const tab = ref('items')
+const members = ref([])
+const items = ref([{ investor_account: '', member_username: '', net_profit: '0', performance_fee: '0', hwm_flag: false }])
+const adjustments = ref([])
+const csv = ref('')
+const list = ref([])
+const result = ref(null)
+const loading = ref(false)
+const saving = ref(false)
+const computing = ref(false)
+
+function addItem() {
+  items.value.push({ investor_account: '', member_username: '', net_profit: '0', performance_fee: '0', hwm_flag: false })
+}
+function addAdjustment() {
+  adjustments.value.push({ member_username: '', type: 'withdrawal_reversal', amount: '0', related_period: '', note: '' })
+}
+
+async function loadList() {
+  loading.value = true
+  try {
+    list.value = (await api.get(`/settlements?period=${encodeURIComponent(period.value)}`)).data
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    loading.value = false
+  }
+}
+
+async function submit() {
+  if (!period.value || !broker.value) {
+    ElMessage.warning('请填写周期和券商')
+    return
+  }
+  const payload = {
+    period: period.value,
+    broker: broker.value,
+    master_account: master.value,
+    source: 'manual',
+    items: items.value.filter((x) => x.investor_account && x.member_username),
+    adjustments: adjustments.value.filter((x) => x.member_username && x.amount),
+  }
+  if (!payload.items.length && !payload.adjustments.length) {
+    ElMessage.warning('至少填写一条明细或调整项')
+    return
+  }
+  saving.value = true
+  try {
+    const r = await api.post('/settlements/import', payload)
+    ElMessage.success(`已导入：明细 ${r.data.items} 条，调整 ${r.data.adjustments} 条`)
+    items.value = [{ investor_account: '', member_username: '', net_profit: '0', performance_fee: '0', hwm_flag: false }]
+    adjustments.value = []
+    await loadList()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function submitCsv() {
+  if (!period.value || !broker.value || !csv.value.trim()) {
+    ElMessage.warning('请填写周期、券商和 CSV 内容')
+    return
+  }
+  saving.value = true
+  try {
+    const r = await api.post('/settlements/import-csv', { period: period.value, broker: broker.value, master_account: master.value, csv: csv.value })
+    ElMessage.success(`CSV 已导入：明细 ${r.data.items} 条，调整 ${r.data.adjustments} 条`)
+    csv.value = ''
+    await loadList()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+async function compute() {
+  computing.value = true
+  try {
+    result.value = (await api.post('/settlements/compute', { period: period.value })).data
+    ElMessage.success('计酬已完成')
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    computing.value = false
+  }
+}
+
+onMounted(async () => {
+  try {
+    members.value = (await api.get('/members')).data
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  }
+  await loadList()
+})
+</script>

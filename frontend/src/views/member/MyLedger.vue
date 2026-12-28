@@ -1,0 +1,55 @@
+<template>
+  <el-card>
+    <div class="period-bar">
+      <span>周期</span>
+      <el-input v-model="period" placeholder="YYYY-MM（留空看全部）" style="width: 200px" clearable />
+      <el-button type="primary" @click="load">查询</el-button>
+    </div>
+    <h4>我的月结单</h4>
+    <el-table :data="statements" v-loading="loading" stripe>
+      <el-table-column prop="period" label="周期" width="100" />
+      <el-table-column label="级差"><template #default="{ row }">{{ fmt(row.grade_total) }}</template></el-table-column>
+      <el-table-column label="匹配"><template #default="{ row }">{{ fmt(row.matching_total) }}</template></el-table-column>
+      <el-table-column label="调整"><template #default="{ row }">{{ fmt(row.adjustment_total) }}</template></el-table-column>
+      <el-table-column label="冲抵"><template #default="{ row }">{{ fmt(row.offset_total) }}</template></el-table-column>
+      <el-table-column label="应付"><template #default="{ row }">{{ fmt(row.payable) }}</template></el-table-column>
+      <el-table-column label="结转余额"><template #default="{ row }">{{ fmt(row.debt_balance) }}</template></el-table-column>
+    </el-table>
+    <h4 style="margin-top: 16px">我的佣金明细</h4>
+    <el-table :data="entries" v-loading="loading" stripe size="small">
+      <el-table-column prop="period" label="周期" width="100" />
+      <el-table-column prop="kind" label="类型" width="100" />
+      <el-table-column prop="broker" label="券商" width="110" />
+      <el-table-column prop="generation" label="代数" width="70" />
+      <el-table-column label="金额"><template #default="{ row }">{{ fmt(row.amount) }}</template></el-table-column>
+      <el-table-column prop="status" label="状态" width="90" />
+    </el-table>
+  </el-card>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import api, { errMsg } from '../../api'
+import { fmt } from '../../store'
+
+const period = ref('')
+const statements = ref([])
+const entries = ref([])
+const loading = ref(false)
+
+async function load() {
+  loading.value = true
+  try {
+    const q = period.value ? `?period=${encodeURIComponent(period.value)}` : ''
+    statements.value = (await api.get(`/ledger/statements${q}`)).data
+    entries.value = (await api.get(`/ledger/entries${q}`)).data
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+</script>

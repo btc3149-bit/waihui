@@ -1,0 +1,72 @@
+# AGENTS.md · 外汇会员系统（EA 盈利分成 · 团队计酬 SaaS）
+
+开工前先读 `docs/方案文档-v2.md`（封版拍板稿）与 `README.md`。
+
+## 不可违反的硬约束
+
+1. **金额全程 Decimal**：数据库 NUMERIC(20,8)，Python `decimal.Decimal`，禁用 float。
+2. **租户隔离是资金级安全要求**：所有业务表带 `tenant_id`，任何查询必须带租户过滤；跨租户只能返回 404。隔离测试是一期验收硬性项。
+3. **方案封版**：计酬参数（级差/门控/匹配/封顶）改动必须同步 `docs/` 并过单元测试；不得擅自改费率表。
+4. **历史周期不重发**：已打款周期禁止重算；参数调整只影响新周期。
+5. **无密钥入库**：任何 API Key、私钥、助记词不写进代码、文档、记忆。
+6. **父节点锁定**：归属树不提供修改父节点的接口。
+7. **打款护栏**：地址白名单、改址冷静期、首笔小额试付、负调整不追讨现金。
+8. 结构性/治理性改动（改规则文档、部门、流程）先经糯糯同意。
+
+## 开发约定
+
+- 后端：`backend/app`（FastAPI + SQLAlchemy 2 + PostgreSQL）。
+- 测试：`cd backend && python -m pytest -q`（需要本地 PostgreSQL，见 README）。
+- 测试租户/示例数据只在测试里建，不写生产库。
+- 一次只做一件事：先跑测试再汇报，禁止「未验证说成已验证」。
+
+## 目录
+
+- `docs/` 方案文档（v1 历史、v2 拍板稿）
+- `backend/app/` 应用代码
+- `backend/migrations/` SQL 迁移（RLS）
+- `backend/tests/` 测试（59 项）
+- `scripts/` 备份/恢复脚本（backup.sh / restore.sh）；部署说明在 `docs/部署文档.md`
+- `frontend/` 前端（Vue3 + Element Plus + Vite；三端按角色切换）
+- `connector/` MT5 只读 connector（Windows VPS 专用；解析器与推送客户端跨平台可测）
+- `wallet_signer/` 热钱包本地签名器（团队长本机运行；私钥只从环境变量/终端读，永不进服务器、不进文件）
+
+## 打款三通道约定
+
+- `manual` 导出 CSV + 确认单号；`exchange` 交易所提币 API（Binance，API Key/Secret 用 Fernet `PAYOUT_ENC_KEY` 加密存库、只写不读）；`hot_wallet` 本地签名（系统只下发未签名转账单 `intents`，签名与广播都在团队长本机）。
+- 热钱包只支持 ERC20/BEP20，含 TRC20 的批次直接拒绝；`wallet_signer` 测试：`cd wallet_signer && python -m pytest -q`。
+
+## 二期约定（模块 9~11）
+
+- 风控：`POST /api/v1/platform/risk/scan` 跨租户扫描（同地址、同券商账户）；`PATCH /api/v1/platform/risk/flags/{id}` 处置（`dismiss` 解除嫌疑 / `forfeit` 没收该节点指定周期未打款佣金）。
+- 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
+- 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
+- 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
+- 测试：`cd backend && python -m pytest -q`（59 项，含 RLS 5 项、三期 6 项、四期 8 项）。
+
+## 四期约定（运营加固）
+
+- 打款异常报警：`app/payouts/anomaly.py`（纯函数 + 落旗标）。`POST /payouts/batches` 响应带 `anomalies`；`kind = payout_concentration / payout_address_reuse / payout_amount_spike`；**只建 RiskFlag，不置 suspect**（不影响活跃直推/门控）。阈值 `PAYOUT_CONCENTRATION_RATIO`(0.5)、`PAYOUT_SPIKE_MULTIPLE`(3)。`POST /platform/risk/scan` 会全量扫历史批次。
+- cascade 对账：`POST /platform/settlements/{id}/reconcile` 登记券商上报；差额 0 → `reconciled`，有差额保持 `pending`；`route=cascade` 禁止 PATCH 为 `paid`。
+- 同源聚类：`GET /platform/risk/clusters`（shared_address / cross_tenant_account 成组）。
+- 晋级历史：`TierHistory` 表（在 RLS 迁移里）；`GET /tenants/{id}/tier-history`；tier 变化才记，同周期同结果不重复。
+- 审计日志：`GET /platform/audit-logs`（超管，tenant_id/action 过滤）、`GET /audit-logs`（团队长本租户，RLS）。
+- 登录防爆破：`auth.py` 内存计数（username+IP），`LOGIN_MAX_FAILURES`(5) / `LOGIN_LOCK_MINUTES`(15)；`reset_login_limits()` 清空（测试用）。
+- 测试期 RLS：`conftest.reset_db` 每次 `create_all` 后重放 `001_rls.sql`，全部测试在 RLS 下跑；跨租户操作（同地址识别、用户名查重、登录/认证查用户）显式用 `AdminSessionLocal`/`get_admin_db`。
+- 租户上下文：`set_tenant_context` 写 `session.info`，`after_begin` 事件在每个事务重放 `set_config('app.tenant_id', ..., true)`（commit 后不丢）。
+- 部署：`backend/Dockerfile`（context 为仓库根，多阶段构建前端到 `/frontend/dist`）+ `docker-entrypoint.sh`（seed → migrate_rls → uvicorn）；`FOREX_APP_PASSWORD` 设 forex_app 角色密码；`seed` 已存在不改密码（`ADMIN_RESET_PASSWORD=1` 强制重置）。
+
+## 三期约定（模块 12~13）
+
+- PAMM API connector：`POST /api/v1/pamm/settlements`（`X-API-Key`，`source=pamm_api`，未带 `external_ref` 自动生成 `pamm:<broker>:<master>:<period>`）；`GET /api/v1/pamm/whoami`；入账后自动计算周期（同 MT5 connector）。
+- 晋级机制：`MemberNode.tier`（Regular/Silver/Gold）+ `tier_qualified_amount`；`tier_enabled` 默认关闭。开启后按团队累计业绩（全历史、含自身与下线）自动评估，Silver/Gold 解锁 `tier_extra_rates` 的额外代数（L11~L15），`rate_bonus` 可选加成。
+- 领导奖池：Gold 节点平分 `pool_total × leadership_pool_share`，台账 `kind=leadership`；月结单/周期汇总/全局报表单列 `leadership_total`；计入 99% 封顶。`tier_enabled=false` 时行为与二期一致。
+- 计费留位：`Tenant.billing_plan`（free/pro/enterprise）、`max_members`、`max_nodes`；新建成员超配额 402；`GET /api/v1/tenants/{id}/usage`、`GET /api/v1/platform/usage`；`PATCH /api/v1/tenants/{id}` 可改配额。
+
+## RLS 加固约定
+
+- 双引擎：`engine_admin`（superuser，DDL/迁移/超管路由，绕过 RLS）+ `engine`（`forex_app` 角色，团队长/推广员/connector，受 RLS 约束）。
+- 迁移：`cd backend && python -m app.migrate_rls`（创建 `forex_app` 角色 + 19 张表 RLS 策略，含 tier_histories）；回滚 `--revert`；设 `FOREX_APP_PASSWORD` 时会 `ALTER ROLE forex_app` 设密码。
+- 应用连接配 `DATABASE_APP_URL=postgresql+psycopg2://forex_app:<FOREX_APP_PASSWORD>@host/db`（本机 `backend/.env` 已配）；未配时两个引擎都用 superuser，RLS 测试自动跳过。
+- `get_db_with_tenant`（deps.py）在每条请求开始时 `SET LOCAL app.tenant_id`；超管路由用 `get_admin_db`（不设 tenant_id，绕过 RLS）。
+- `tenant_api_credentials` 不启用 RLS（connector 认证表，查询时还没设租户上下文）。

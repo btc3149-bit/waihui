@@ -1,0 +1,57 @@
+# 生产部署（单机 Docker Compose）。详细步骤见 docs/部署文档.md。
+# 在仓库根目录放 .env（从 .env.example 复制并填写），然后 docker compose up -d --build
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: forex-db
+    environment:
+      POSTGRES_USER: forex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: forex
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U forex -d forex"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      # 超管连接（DDL/迁移/超管路由，绕过 RLS）
+      DATABASE_URL: postgresql+psycopg2://forex:${POSTGRES_PASSWORD}@db:5432/forex
+      # 应用连接（forex_app 角色，受 RLS 约束）——不配的话生产 RLS 不会生效
+      DATABASE_APP_URL: postgresql+psycopg2://forex_app:${FOREX_APP_PASSWORD:?请在 .env 中设置 FOREX_APP_PASSWORD}@db:5432/forex
+      FOREX_APP_PASSWORD: ${FOREX_APP_PASSWORD:?请在 .env 中设置 FOREX_APP_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
+      JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-24}
+      ADDRESS_COOLDOWN_HOURS: ${ADDRESS_COOLDOWN_HOURS:-48}
+      FIRST_PAYOUT_CAP: ${FIRST_PAYOUT_CAP:-10}
+      # 交易所 API Key/Secret 加密密钥（Fernet）；丢失后库里的交易所凭证无法解密
+      PAYOUT_ENC_KEY: ${PAYOUT_ENC_KEY:?请在 .env 中设置 PAYOUT_ENC_KEY}
+      EXCHANGE_BASE_URL: ${EXCHANGE_BASE_URL:-https://api.binance.com}
+      EXCHANGE_TIMEOUT: ${EXCHANGE_TIMEOUT:-20}
+      # 超管初始账号（首次启动创建；已存在不会改密码，要重置设 ADMIN_RESET_PASSWORD=1）
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?请在 .env 中设置 ADMIN_PASSWORD}
+      # 设为 1 时启动会用 ADMIN_PASSWORD 重置已存在超管密码（默认空 = 不动）
+      ADMIN_RESET_PASSWORD: ${ADMIN_RESET_PASSWORD:-}
+      # 登录防爆破 / 打款异常阈值（可选）
+      LOGIN_MAX_FAILURES: ${LOGIN_MAX_FAILURES:-5}
+      LOGIN_LOCK_MINUTES: ${LOGIN_LOCK_MINUTES:-15}
+      PAYOUT_CONCENTRATION_RATIO: ${PAYOUT_CONCENTRATION_RATIO:-0.5}
+      PAYOUT_SPIKE_MULTIPLE: ${PAYOUT_SPIKE_MULTIPLE:-3}
+    ports:
+      # 只绑本机，由前面的反向代理（Caddy/Nginx）对外提供 HTTPS
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:

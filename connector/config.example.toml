@@ -1,0 +1,22 @@
+# 复制为 config.toml 后按实际填写（权限设为仅本人可读）。
+# 密钥不进文件：MT5 密码与 API Key 只从环境变量读。
+
+[mt5]
+terminal_path = 'C:\Program Files\MetaTrader 5\terminal64.exe'
+login = 12345678                 # master 账户（只读登录，不交易）
+server = 'Exness-MT5Real'
+password_env = 'MT5_MASTER_PASSWORD'
+
+[push]
+api_base_url = 'https://your-main-vps.example.com'
+api_key_env = 'FOREX_CONNECTOR_API_KEY'
+broker = 'Exness'
+master_account = '12345678'      # 可省略，默认取 mt5.login
+fee_rate = '0.20'                # 业绩费率：净利润 = 业绩费 / 费率
+comment_regex = '(?i)(performance|profit\s*fee|pamm|业绩费)'
+investor_login_regex = '(\d{5,})'  # 从 comment / external_id 提取投资者账号
+deal_types = [2]                 # 2 = MT5 DEAL_TYPE_BALANCE
+hwm_flag = true
+timeout_seconds = 30
+# 本机联调才用（正式环境必须 https）：
+# allow_http = true

@@ -1,0 +1,80 @@
+# MT5 只读 connector（Windows VPS 专用）
+
+把 master 账户的 PAMM 业绩费入账流水识别出来，转成统一结算单，**推**到主系统。
+只读（`history_deals_get`），不交易、不转账、不需要主系统对公网开任何入站端口。
+
+```
+Windows VPS（1C2G）
+  MT5 客户端（多券商 = 多个终端/多个配置）
+    └─ python -m mt5_connector push  ──HTTPS + X-API-Key──▶  主 VPS  /api/v1/connector/settlements
+                                                              （幂等：external_ref = mt5:<broker>:<master>:<period>）
+```
+
+## 1. 在 Windows VPS 上安装
+
+```powershell
+# Python 3.11+，然后：
+cd C:\forex-connector
+pip install -r requirements.txt     # 只会装 MetaTrader5（仅 Windows）
+```
+
+把 `mt5_connector/` 整个目录拷过去（或直接拷整个 `connector/`）。
+
+## 2. 拿 API 凭证（平台签发，可随时吊销）
+
+1. 超管登录总端 → 租户管理 → 该团队长 → 「签发 API 凭证」，**明文只显示一次**，立即保存。
+2. 凭证丢了就重新签发，旧的可吊销。
+
+## 3. 配置
+
+复制 `config.example.toml` 为 `config.toml` 并按实际填（账户号、券商名、正则）。
+**密码和 API Key 不写进文件**，只放环境变量：
+
+```powershell
+setx MT5_MASTER_PASSWORD "master账户密码"
+setx FOREX_CONNECTOR_API_KEY "fx_xxxxx"
+```
+
+## 4. 先自检再推送
+
+```powershell
+# 1) 凭证与连通性（不连 MT5）
+python -m mt5_connector check --config config.toml
+
+# 2) 只看结算单，不推送
+python -m mt5_connector push --config config.toml --period 2026-11 --dry-run
+
+# 3) 正式推送（auto = 上一个自然月）
+python -m mt5_connector push --config config.toml --period auto
+
+# 4) 重复推送同一周期：幂等，返回"已存在，跳过"
+```
+
+前提：投资者账户已在子端「交易账户」挂到成员名下（`broker + 账户号`）。connector 只带账户号，
+主系统按挂载关系解析归属；有未挂载账户时整单拒绝（400，不会把钱记错人）。
+
+## 5. 定时任务（每月 1 日跑上月）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\register_task.ps1 -ConnectorDir C:\forex-connector
+```
+
+## 6. 识别规则（可调，不必改代码）
+
+- `deal_types = [2]`：只认 `DEAL_TYPE_BALANCE`（余额类操作）
+- `comment_regex`：成交注释/外部单号里必须出现业绩费关键词（默认 performance / profit fee / pamm / 业绩费）
+- `investor_login_regex`：从注释/外部单号里提取投资者账号（默认连续 5 位以上数字）
+- `fee_rate`：业绩费率，`净利润 = 业绩费 / fee_rate`（默认 0.20）
+- 负数/零金额、非余额类成交、识别不出账号的入账一律跳过并在日志里报告
+
+不同券商注释格式不一样时，只改 `config.toml` 的正则即可，核心系统不动。
+
+## 本机（macOS）联调
+
+解析器和推送客户端不依赖 MT5，可直接测：
+
+```bash
+cd connector
+python -m pytest -q
+python -m mt5_connector push --config /path/config.toml --input tests/fixtures/deals_sample.json --period 2026-11 --dry-run
+```

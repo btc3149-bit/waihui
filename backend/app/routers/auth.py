@@ -1,0 +1,100 @@
+"""认证路由。
+
+登录防爆破：同一 (用户名, 客户端 IP) 在 LOGIN_LOCK_MINUTES 窗口内失败
+达到 LOGIN_MAX_FAILURES 次即锁定，返回 429；登录成功清除计数。
+（进程内计数，单 worker 部署足够；多 worker 时每个 worker 独立计数。）
+"""
+import threading
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..database import get_admin_db
+from ..deps import get_current_user
+from ..models import Tenant, User
+from ..schemas import LoginIn, TokenOut
+from ..security import create_access_token, verify_password
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+_login_failures: dict[str, list[float]] = {}
+_login_lock = threading.Lock()
+
+
+def _fail_key(username: str, request: Request) -> str:
+    host = request.client.host if request.client else ""
+    return f"{username.strip().lower()}|{host}"
+
+
+def reset_login_limits() -> None:
+    """清空登录失败计数（测试用）。"""
+    with _login_lock:
+        _login_failures.clear()
+
+
+def _locked_seconds(key: str, now: float) -> int:
+    """若已锁定返回剩余秒数，否则 0。同时清理窗口外的旧失败记录。"""
+    window = settings.login_lock_minutes * 60
+    with _login_lock:
+        times = [t for t in _login_failures.get(key, []) if now - t < window]
+        if times:
+            _login_failures[key] = times
+        else:
+            _login_failures.pop(key, None)
+        if len(times) >= settings.login_max_failures:
+            return max(1, int(window - (now - times[0])))
+        return 0
+
+
+def _record_failure(key: str, now: float) -> None:
+    with _login_lock:
+        _login_failures.setdefault(key, []).append(now)
+
+
+def _clear_failures(key: str) -> None:
+    with _login_lock:
+        _login_failures.pop(key, None)
+
+
+# 登录还没确定租户，查 users 用超管会话（绕过 RLS）
+@router.post("/login", response_model=TokenOut)
+def login(body: LoginIn, request: Request, db: Session = Depends(get_admin_db)):
+    key = _fail_key(body.username, request)
+    now = time.time()
+    remaining = _locked_seconds(key, now)
+    if remaining > 0:
+        minutes = max(1, remaining // 60 + (1 if remaining % 60 else 0))
+        raise HTTPException(status_code=429, detail=f"登录尝试过多，请 {minutes} 分钟后再试")
+
+    user = db.scalar(select(User).where(User.username == body.username))
+    if not user or not verify_password(body.password, user.password_hash):
+        _record_failure(key, now)
+        raise HTTPException(status_code=401, detail="账号或密码错误")
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="账号已停用")
+    if user.tenant_id is not None:
+        tenant = db.get(Tenant, user.tenant_id)
+        if not tenant or tenant.status != "active":
+            raise HTTPException(status_code=403, detail="租户已停用")
+    _clear_failures(key)
+    return TokenOut(
+        access_token=create_access_token(user),
+        role=user.role,
+        tenant_id=user.tenant_id,
+        user_id=user.id,
+        display_name=user.display_name,
+    )
+
+
+@router.get("/me")
+def me(user: User = Depends(get_current_user)):
+    return {
+        "id": user.id,
+        "username": user.username,
+        "role": user.role,
+        "tenant_id": user.tenant_id,
+        "display_name": user.display_name,
+    }

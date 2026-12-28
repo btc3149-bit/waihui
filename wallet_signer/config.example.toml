@@ -1,0 +1,17 @@
+# 复制为 signer.toml。私钥和团队长密码不写在这里（只从环境变量/终端输入读）。
+# 环境变量：HOT_WALLET_PRIVATE_KEY（热钱包私钥）、FOREX_LEADER_PASSWORD（团队长登录密码）
+
+[api]
+base_url = 'https://your-main-vps.example.com'
+username = 'team_leader_username'
+password_env = 'FOREX_LEADER_PASSWORD'
+# 本机联调才用：
+# allow_http = true
+
+[rpc]
+# 每条链的 JSON-RPC 节点（可用公共节点或自己的节点）
+ERC20 = 'https://ethereum-rpc.publicnode.com'
+BEP20 = 'https://bsc-dataseed.binance.org'
+
+# 私钥所在环境变量名（默认 HOT_WALLET_PRIVATE_KEY）
+# key_env = 'HOT_WALLET_PRIVATE_KEY'

@@ -1,0 +1,50 @@
+-- RLS 回滚：删除策略、禁用 RLS、删除 app_tenant_matches 函数。
+-- 执行方式：
+--   cd backend && python -m app.migrate_rls --revert
+
+-- 删除所有 RLS 策略
+DROP POLICY IF EXISTS users_isolation ON users;
+DROP POLICY IF EXISTS member_nodes_isolation ON member_nodes;
+DROP POLICY IF EXISTS trading_accounts_isolation ON trading_accounts;
+DROP POLICY IF EXISTS settlements_isolation ON settlements;
+DROP POLICY IF EXISTS settlement_items_isolation ON settlement_items;
+DROP POLICY IF EXISTS settlement_adjustments_isolation ON settlement_adjustments;
+DROP POLICY IF EXISTS rule_configs_isolation ON rule_configs;
+DROP POLICY IF EXISTS commission_entries_isolation ON commission_entries;
+DROP POLICY IF EXISTS carry_forwards_isolation ON carry_forwards;
+DROP POLICY IF EXISTS period_statements_isolation ON period_statements;
+DROP POLICY IF EXISTS period_summaries_isolation ON period_summaries;
+DROP POLICY IF EXISTS payout_addresses_isolation ON payout_addresses;
+DROP POLICY IF EXISTS payout_batches_isolation ON payout_batches;
+DROP POLICY IF EXISTS payout_items_isolation ON payout_items;
+DROP POLICY IF EXISTS tenant_exchange_configs_isolation ON tenant_exchange_configs;
+DROP POLICY IF EXISTS platform_settlements_isolation ON platform_settlements;
+DROP POLICY IF EXISTS risk_flags_isolation ON risk_flags;
+DROP POLICY IF EXISTS tenant_api_credentials_isolation ON tenant_api_credentials;
+DROP POLICY IF EXISTS audit_logs_isolation ON audit_logs;
+DROP POLICY IF EXISTS tier_histories_isolation ON tier_histories;
+
+-- 禁用 RLS
+ALTER TABLE users DISABLE ROW LEVEL SECURITY;
+ALTER TABLE member_nodes DISABLE ROW LEVEL SECURITY;
+ALTER TABLE trading_accounts DISABLE ROW LEVEL SECURITY;
+ALTER TABLE settlements DISABLE ROW LEVEL SECURITY;
+ALTER TABLE settlement_items DISABLE ROW LEVEL SECURITY;
+ALTER TABLE settlement_adjustments DISABLE ROW LEVEL SECURITY;
+ALTER TABLE rule_configs DISABLE ROW LEVEL SECURITY;
+ALTER TABLE commission_entries DISABLE ROW LEVEL SECURITY;
+ALTER TABLE carry_forwards DISABLE ROW LEVEL SECURITY;
+ALTER TABLE period_statements DISABLE ROW LEVEL SECURITY;
+ALTER TABLE period_summaries DISABLE ROW LEVEL SECURITY;
+ALTER TABLE payout_addresses DISABLE ROW LEVEL SECURITY;
+ALTER TABLE payout_batches DISABLE ROW LEVEL SECURITY;
+ALTER TABLE payout_items DISABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_exchange_configs DISABLE ROW LEVEL SECURITY;
+ALTER TABLE platform_settlements DISABLE ROW LEVEL SECURITY;
+ALTER TABLE risk_flags DISABLE ROW LEVEL SECURITY;
+ALTER TABLE tenant_api_credentials DISABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs DISABLE ROW LEVEL SECURITY;
+ALTER TABLE tier_histories DISABLE ROW LEVEL SECURITY;
+
+-- 删除函数
+DROP FUNCTION IF EXISTS app_tenant_matches(INT);

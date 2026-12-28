@@ -1,0 +1,9 @@
+[
+  {"ticket": 1, "type": 2, "time": 1793400000, "profit": 180, "comment": "PAMM performance fee from 70001", "external_id": ""},
+  {"ticket": 2, "type": 2, "time": 1793400100, "profit": 20, "comment": "profit fee 70001", "external_id": ""},
+  {"ticket": 3, "type": 2, "time": 1793400200, "profit": 90, "comment": "performance fee", "external_id": "INV-70002"},
+  {"ticket": 4, "type": 0, "time": 1793400300, "profit": 50, "comment": "buy XAUUSD", "external_id": ""},
+  {"ticket": 5, "type": 2, "time": 1793400400, "profit": -100, "comment": "withdrawal", "external_id": ""},
+  {"ticket": 6, "type": 2, "time": 1793400500, "profit": 50, "comment": "deposit", "external_id": ""},
+  {"ticket": 7, "type": 2, "time": 1793400600, "profit": 30, "comment": "performance bonus", "external_id": ""}
+]

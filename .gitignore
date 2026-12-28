@@ -1,0 +1,31 @@
+# 本地密钥/环境（绝不能入库）
+.env
+.env.*
+!.env.example
+connector/config.toml
+wallet_signer/config.toml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Node / 前端构建产物
+node_modules
+node_modules/
+frontend/dist/
+dist/
+
+# 备份与临时
+backups/
+*.dump
+*.dump.enc
+
+# 工具 / 系统
+.DS_Store
+.claude/
+.idea/
+.vscode/
