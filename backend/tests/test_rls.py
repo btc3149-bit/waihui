@@ -140,3 +140,44 @@ def test_rls_tenant_b_cannot_see_tenant_a(rls_env):
         nodes = db.scalars(select(MemberNode)).all()
         assert all(n.tenant_id == 2 for n in nodes)
         assert all(n.id == 200 for n in nodes)
+
+
+@pytest.mark.rls
+def test_rls_tenant_reads_platform_rule_template(rls_env):
+    """租户会话可读平台模板（tenant_id IS NULL），但只能改自己的覆盖行。"""
+    from app.models import RuleConfig
+
+    admin = AdminSessionLocal()
+    try:
+        admin.add(RuleConfig(tenant_id=None, config={"grade_rates": {"1": "0.15"}}))
+        admin.add(RuleConfig(tenant_id=1, config={"matching_rate": "0.05"}))
+        admin.add(RuleConfig(tenant_id=2, config={"matching_rate": "0.06"}))
+        admin.commit()
+    finally:
+        admin.close()
+
+    eng = _app_engine()
+    with Session(eng) as db:
+        db.execute(text("SET LOCAL app.tenant_id = '1'"))
+        template = db.scalar(select(RuleConfig).where(RuleConfig.tenant_id.is_(None)))
+        assert template is not None and template.config["grade_rates"]["1"] == "0.15"
+        assert db.scalar(select(RuleConfig).where(RuleConfig.tenant_id == 1)) is not None
+        assert db.scalar(select(RuleConfig).where(RuleConfig.tenant_id == 2)) is None
+
+        # 尝试篡改平台模板：UPDATE 策略只允许本租户行，模板保持不变
+        db.execute(
+            text("UPDATE rule_configs SET config = '{}'::json WHERE tenant_id IS NULL")
+        )
+        db.commit()
+
+    with Session(eng) as db:
+        db.execute(text("SET LOCAL app.tenant_id = '1'"))
+        template = db.scalar(select(RuleConfig).where(RuleConfig.tenant_id.is_(None)))
+        assert template.config["grade_rates"]["1"] == "0.15"
+
+    admin = AdminSessionLocal()
+    try:
+        tpl = admin.scalar(select(RuleConfig).where(RuleConfig.tenant_id.is_(None)))
+        assert tpl.config["grade_rates"]["1"] == "0.15"
+    finally:
+        admin.close()

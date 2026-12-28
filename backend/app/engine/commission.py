@@ -19,6 +19,8 @@ from ..models import (
     CarryForward,
     CommissionEntry,
     MemberNode,
+    PayoutBatch,
+    PayoutItem,
     PeriodStatement,
     PeriodSummary,
     RuleConfig,
@@ -303,6 +305,43 @@ def compute_period(db: Session, tenant_id: int, period: str, actor_user_id: int 
     if paid_count:
         raise ValueError("该周期已有已打款或已没收的佣金，不能重算（历史周期按当时参数保留）")
 
+    # 已存在已打款 PayoutItem（如首笔试付未付清、佣金明细仍为 payable）同样视为已打款周期
+    paid_items = db.scalar(
+        select(func.count())
+        .select_from(PayoutItem)
+        .join(PeriodStatement, PayoutItem.statement_id == PeriodStatement.id)
+        .where(
+            PeriodStatement.tenant_id == tenant_id,
+            PeriodStatement.period == period,
+            PayoutItem.status == "paid",
+        )
+    )
+    if paid_items:
+        raise ValueError("该周期已有已打款或已没收的佣金，不能重算（历史周期按当时参数保留）")
+
+    # 未取消的批次/明细引用着旧的 PeriodStatement，重算会删重建结单并破坏外键，先拒绝
+    open_batch = db.scalar(
+        select(PayoutBatch.id)
+        .where(
+            PayoutBatch.tenant_id == tenant_id,
+            PayoutBatch.period == period,
+            PayoutBatch.status != "cancelled",
+        )
+        .limit(1)
+    )
+    open_item = db.scalar(
+        select(PayoutItem.id)
+        .join(PeriodStatement, PayoutItem.statement_id == PeriodStatement.id)
+        .where(
+            PeriodStatement.tenant_id == tenant_id,
+            PeriodStatement.period == period,
+            PayoutItem.status.in_(["pending", "failed", "paid"]),
+        )
+        .limit(1)
+    )
+    if open_batch is not None or open_item is not None:
+        raise ValueError("该周期存在未取消的打款批次或未作废的打款明细，不能重算（请先执行或取消草稿批次）")
+
     nodes = {n.id: n for n in db.scalars(select(MemberNode).where(MemberNode.tenant_id == tenant_id)).all()}
     direct_children: dict[int, list[MemberNode]] = defaultdict(list)
     for n in nodes.values():
@@ -446,11 +485,19 @@ def compute_period(db: Session, tenant_id: int, period: str, actor_user_id: int 
     db.execute(
         delete(CommissionEntry).where(CommissionEntry.tenant_id == tenant_id, CommissionEntry.period == period)
     )
+    # 月结单原地更新（保留 id，避免已作废的打款明细 statement_id 外键悬挂/删行报错）
+    existing_stmts = {
+        st.member_node_id: st
+        for st in db.scalars(
+            select(PeriodStatement).where(
+                PeriodStatement.tenant_id == tenant_id, PeriodStatement.period == period
+            )
+        ).all()
+    }
     db.execute(
-        delete(PeriodStatement).where(PeriodStatement.tenant_id == tenant_id, PeriodStatement.period == period)
-    )
-    db.execute(
-        delete(PeriodSummary).where(PeriodSummary.tenant_id == tenant_id, PeriodSummary.period == period)
+        delete(PeriodSummary).where(
+            PeriodSummary.tenant_id == tenant_id, PeriodSummary.period == period
+        )
     )
 
     for e in grade_entries + matching_entries + leadership_entries:
@@ -468,13 +515,24 @@ def compute_period(db: Session, tenant_id: int, period: str, actor_user_id: int 
             )
         )
 
-    prior = {
+    # 结转基线按周期顺序重放：取本周期之前最后已算周期的 debt_balance 作为期初债务，
+    # 重算本周期时不再把上次算出的债务余额重复叠加（幂等）。
+    prior_debt: dict[int, Decimal] = {}
+    prior_rows = db.execute(
+        select(PeriodStatement.member_node_id, PeriodStatement.period, PeriodStatement.debt_balance)
+        .where(PeriodStatement.tenant_id == tenant_id, PeriodStatement.period < period)
+        .order_by(PeriodStatement.period)
+    ).all()
+    for nid, _p, debt in prior_rows:
+        prior_debt[nid] = debt or ZERO
+
+    cf_rows = {
         cf.member_node_id: cf
         for cf in db.scalars(select(CarryForward).where(CarryForward.tenant_id == tenant_id)).all()
     }
     affected = set(grade_by_node) | set(matching_by_node) | set(leadership_by_node) | set(adj_by_node) | {
-        nid for nid, cf in prior.items() if cf.debt > 0
-    }
+        nid for nid, debt in prior_debt.items() if debt > 0
+    } | {nid for nid, cf in cf_rows.items() if cf.debt > 0}
 
     grade_total = q(sum(grade_by_node.values(), ZERO))
     matching_total = q(sum(matching_by_node.values(), ZERO))
@@ -483,36 +541,74 @@ def compute_period(db: Session, tenant_id: int, period: str, actor_user_id: int 
     offset_total = ZERO
     payable_total = ZERO
 
+    debt_after: dict[int, Decimal] = {}
     for node_id in affected:
         gross = (
             grade_by_node.get(node_id, ZERO)
             + matching_by_node.get(node_id, ZERO)
             + leadership_by_node.get(node_id, ZERO)
         )
-        prior_debt = prior[node_id].debt if node_id in prior else ZERO
-        res = settle_balance(gross, adj_by_node.get(node_id, ZERO), prior_debt)
-        cf = prior.get(node_id)
-        if cf is None:
-            cf = CarryForward(tenant_id=tenant_id, member_node_id=node_id, debt=res["debt_new"])
-            db.add(cf)
-        else:
-            cf.debt = res["debt_new"]
-        db.add(
-            PeriodStatement(
-                tenant_id=tenant_id,
-                period=period,
-                member_node_id=node_id,
-                grade_total=q(grade_by_node.get(node_id, ZERO)),
-                matching_total=q(matching_by_node.get(node_id, ZERO)),
-                leadership_total=q(leadership_by_node.get(node_id, ZERO)),
-                adjustment_total=q(adj_by_node.get(node_id, ZERO)),
-                offset_total=res["offset"],
-                payable=res["payable"],
-                debt_balance=res["debt_new"],
-            )
-        )
+        res = settle_balance(gross, adj_by_node.get(node_id, ZERO), prior_debt.get(node_id, ZERO))
+        st = existing_stmts.pop(node_id, None)
+        if st is None:
+            st = PeriodStatement(tenant_id=tenant_id, period=period, member_node_id=node_id)
+            db.add(st)
+        st.grade_total = q(grade_by_node.get(node_id, ZERO))
+        st.matching_total = q(matching_by_node.get(node_id, ZERO))
+        st.leadership_total = q(leadership_by_node.get(node_id, ZERO))
+        st.adjustment_total = q(adj_by_node.get(node_id, ZERO))
+        st.offset_total = res["offset"]
+        st.payable = res["payable"]
+        st.debt_balance = res["debt_new"]
+        debt_after[node_id] = res["debt_new"]
         offset_total += res["offset"]
         payable_total += res["payable"]
+
+    # 本次不再产生结单的旧行：仅当没有打款明细引用时删除
+    for st in existing_stmts.values():
+        referenced = db.scalar(select(PayoutItem.id).where(PayoutItem.statement_id == st.id).limit(1))
+        if referenced is None:
+            db.delete(st)
+
+    # 后续已算周期的结转按时间顺序重放，使重算历史周期后各期结单与 CarryForward 保持一致
+    final_debt = dict(debt_after)
+    later_rows = db.scalars(
+        select(PeriodStatement)
+        .where(PeriodStatement.tenant_id == tenant_id, PeriodStatement.period > period)
+        .order_by(PeriodStatement.period, PeriodStatement.id)
+    ).all()
+    for st in later_rows:
+        gross = (
+            (st.grade_total or ZERO) + (st.matching_total or ZERO) + (st.leadership_total or ZERO)
+        )
+        res = settle_balance(gross, st.adjustment_total or ZERO, final_debt.get(st.member_node_id, ZERO))
+        if (
+            res["offset"] != st.offset_total
+            or res["payable"] != st.payable
+            or res["debt_new"] != st.debt_balance
+        ):
+            later_paid = db.scalar(
+                select(func.count())
+                .select_from(CommissionEntry)
+                .where(
+                    CommissionEntry.tenant_id == tenant_id,
+                    CommissionEntry.period == st.period,
+                    CommissionEntry.status.in_(["paid", "forfeited"]),
+                )
+            )
+            if later_paid:
+                raise ValueError("重算会改变后续已打款或已没收周期的结转，不能重算该周期")
+            st.offset_total = res["offset"]
+            st.payable = res["payable"]
+            st.debt_balance = res["debt_new"]
+        final_debt[st.member_node_id] = res["debt_new"]
+
+    for node_id, debt in final_debt.items():
+        cf = cf_rows.get(node_id)
+        if cf is None:
+            db.add(CarryForward(tenant_id=tenant_id, member_node_id=node_id, debt=debt))
+        else:
+            cf.debt = debt
 
     summary = PeriodSummary(
         tenant_id=tenant_id,

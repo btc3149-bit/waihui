@@ -297,6 +297,19 @@ def create_batch(
         if cfg is None or not cfg.enabled:
             raise HTTPException(status_code=400, detail="请先在「交易所提币」里配置 API 凭证")
 
+    open_batch = db.scalar(
+        select(PayoutBatch).where(
+            PayoutBatch.tenant_id == user.tenant_id,
+            PayoutBatch.period == body.period,
+            PayoutBatch.status == "draft",
+        )
+    )
+    if open_batch is not None:
+        raise HTTPException(
+            status_code=400,
+            detail=f"该周期存在未结束的草稿批次 {open_batch.id}，请先执行或取消后再生成新批次",
+        )
+
     stmts = db.scalars(
         select(PeriodStatement).where(
             PeriodStatement.tenant_id == user.tenant_id,
@@ -322,7 +335,7 @@ def create_batch(
         used = db.scalar(
             select(func.coalesce(func.sum(PayoutItem.amount), 0)).where(
                 PayoutItem.statement_id == st.id,
-                PayoutItem.status.in_(["pending", "paid"]),
+                PayoutItem.status != "cancelled",
             )
         )
         available = st.payable - Decimal(str(used or 0))
@@ -653,9 +666,16 @@ def cancel_batch(
     batch = _get_batch(db, user.tenant_id, batch_id)
     if batch.status != "draft":
         raise HTTPException(status_code=400, detail="只有草稿批次可以取消")
+    items = db.scalars(select(PayoutItem).where(PayoutItem.batch_id == batch.id)).all()
+    if any(it.status == "paid" for it in items):
+        raise HTTPException(
+            status_code=400,
+            detail="批次中已有成功打款的明细，不能取消（已付金额不会被释放，请继续完成剩余明细）",
+        )
     batch.status = "cancelled"
-    for it in db.scalars(select(PayoutItem).where(PayoutItem.batch_id == batch.id)).all():
-        it.status = "cancelled"
+    for it in items:
+        if it.status in ("pending", "failed"):
+            it.status = "cancelled"
     audit(db, user.tenant_id, user.id, "payout.batch.cancel", f"batch={batch.id}")
     db.commit()
     return {"id": batch.id, "status": batch.status}

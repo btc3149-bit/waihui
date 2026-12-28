@@ -109,10 +109,15 @@ CREATE POLICY settlement_adjustments_isolation ON settlement_adjustments
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- rule_configs（tenant_id 可空）
+-- 租户会话可读取平台默认模板（tenant_id IS NULL），但只能写入/修改/删除本租户的覆盖行
 CREATE POLICY rule_configs_isolation ON rule_configs
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
+
+CREATE POLICY rule_configs_platform_template_read ON rule_configs
+    FOR SELECT TO forex_app
+    USING (tenant_id IS NULL);
 
 -- commission_entries
 CREATE POLICY commission_entries_isolation ON commission_entries
