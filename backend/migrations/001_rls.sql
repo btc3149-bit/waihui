@@ -73,36 +73,42 @@ $$ LANGUAGE sql STABLE;
 -- 给每张表建 USING 策略（SELECT/UPDATE/DELETE 的可见性）和 WITH CHECK 策略（INSERT/UPDATE 的写入校验）
 
 -- users（tenant_id 可空）
+DROP POLICY IF EXISTS users_isolation ON users;
 CREATE POLICY users_isolation ON users
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- member_nodes
+DROP POLICY IF EXISTS member_nodes_isolation ON member_nodes;
 CREATE POLICY member_nodes_isolation ON member_nodes
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- trading_accounts
+DROP POLICY IF EXISTS trading_accounts_isolation ON trading_accounts;
 CREATE POLICY trading_accounts_isolation ON trading_accounts
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- settlements
+DROP POLICY IF EXISTS settlements_isolation ON settlements;
 CREATE POLICY settlements_isolation ON settlements
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- settlement_items
+DROP POLICY IF EXISTS settlement_items_isolation ON settlement_items;
 CREATE POLICY settlement_items_isolation ON settlement_items
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- settlement_adjustments
+DROP POLICY IF EXISTS settlement_adjustments_isolation ON settlement_adjustments;
 CREATE POLICY settlement_adjustments_isolation ON settlement_adjustments
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
@@ -110,70 +116,82 @@ CREATE POLICY settlement_adjustments_isolation ON settlement_adjustments
 
 -- rule_configs（tenant_id 可空）
 -- 租户会话可读取平台默认模板（tenant_id IS NULL），但只能写入/修改/删除本租户的覆盖行
+DROP POLICY IF EXISTS rule_configs_isolation ON rule_configs;
 CREATE POLICY rule_configs_isolation ON rule_configs
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
+DROP POLICY IF EXISTS rule_configs_platform_template_read ON rule_configs;
 CREATE POLICY rule_configs_platform_template_read ON rule_configs
     FOR SELECT TO forex_app
     USING (tenant_id IS NULL);
 
 -- commission_entries
+DROP POLICY IF EXISTS commission_entries_isolation ON commission_entries;
 CREATE POLICY commission_entries_isolation ON commission_entries
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- carry_forwards
+DROP POLICY IF EXISTS carry_forwards_isolation ON carry_forwards;
 CREATE POLICY carry_forwards_isolation ON carry_forwards
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- period_statements
+DROP POLICY IF EXISTS period_statements_isolation ON period_statements;
 CREATE POLICY period_statements_isolation ON period_statements
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- period_summaries
+DROP POLICY IF EXISTS period_summaries_isolation ON period_summaries;
 CREATE POLICY period_summaries_isolation ON period_summaries
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- payout_addresses
+DROP POLICY IF EXISTS payout_addresses_isolation ON payout_addresses;
 CREATE POLICY payout_addresses_isolation ON payout_addresses
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- payout_batches
+DROP POLICY IF EXISTS payout_batches_isolation ON payout_batches;
 CREATE POLICY payout_batches_isolation ON payout_batches
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- payout_items
+DROP POLICY IF EXISTS payout_items_isolation ON payout_items;
 CREATE POLICY payout_items_isolation ON payout_items
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- tenant_exchange_configs
+DROP POLICY IF EXISTS tenant_exchange_configs_isolation ON tenant_exchange_configs;
 CREATE POLICY tenant_exchange_configs_isolation ON tenant_exchange_configs
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- platform_settlements
+DROP POLICY IF EXISTS platform_settlements_isolation ON platform_settlements;
 CREATE POLICY platform_settlements_isolation ON platform_settlements
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- risk_flags
+DROP POLICY IF EXISTS risk_flags_isolation ON risk_flags;
 CREATE POLICY risk_flags_isolation ON risk_flags
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
@@ -182,12 +200,14 @@ CREATE POLICY risk_flags_isolation ON risk_flags
 -- tenant_api_credentials 不启用 RLS（见上方说明）
 
 -- audit_logs（tenant_id 可空）
+DROP POLICY IF EXISTS audit_logs_isolation ON audit_logs;
 CREATE POLICY audit_logs_isolation ON audit_logs
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
 -- tier_histories（晋级记录）
+DROP POLICY IF EXISTS tier_histories_isolation ON tier_histories;
 CREATE POLICY tier_histories_isolation ON tier_histories
     FOR ALL TO forex_app
     USING (app_tenant_matches(tenant_id))
