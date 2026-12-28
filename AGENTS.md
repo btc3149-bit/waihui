@@ -25,7 +25,7 @@
 - `docs/` 方案文档（v1 历史、v2 拍板稿）
 - `backend/app/` 应用代码
 - `backend/migrations/` SQL 迁移（RLS）
-- `backend/tests/` 测试（59 项）
+- `backend/tests/` 测试（79 项）
 - `scripts/` 备份/恢复脚本（backup.sh / restore.sh）；部署说明在 `docs/部署文档.md`
 - `frontend/` 前端（Vue3 + Element Plus + Vite；三端按角色切换）
 - `connector/` MT5 只读 connector（Windows VPS 专用；解析器与推送客户端跨平台可测）
@@ -42,7 +42,7 @@
 - 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
 - 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
-- 测试：`cd backend && python -m pytest -q`（59 项，含 RLS 5 项、三期 6 项、四期 8 项）。
+- 测试：`cd backend && python -m pytest -q`（79 项，含 RLS 6 项、三期 6 项、四期 8 项、审计修复回归 19 项）。
 
 ## 四期约定（运营加固）
 
@@ -63,10 +63,18 @@
 - 领导奖池：Gold 节点平分 `pool_total × leadership_pool_share`，台账 `kind=leadership`；月结单/周期汇总/全局报表单列 `leadership_total`；计入 99% 封顶。`tier_enabled=false` 时行为与二期一致。
 - 计费留位：`Tenant.billing_plan`（free/pro/enterprise）、`max_members`、`max_nodes`；新建成员超配额 402；`GET /api/v1/tenants/{id}/usage`、`GET /api/v1/platform/usage`；`PATCH /api/v1/tenants/{id}` 可改配额。
 
+## 审计修复约定（F1–F14）
+
+- 并发锁：`app/locks.py` 的 `advisory_xact_lock` 按 `(租户, 周期)` 串行化批次创建/执行与周期计算；批次执行用条件更新抢占草稿状态。
+- 打款状态机：同周期存在草稿批次时禁止新建；`failed` 明细仍占用可打款额度；批次含 `paid` 明细时禁止取消；取消批次释放 `pending`/`failed` 额度。
+- 重算前置：周期有已打款/已没收佣金、未取消批次或未作废打款明细时拒绝重算；结转按周期顺序重放，重算幂等；若会改动后续已打款周期则拒绝。
+- forfeit 没收：同时作废该周期关联的草稿打款批次与明细，并阻止后续执行。
+- 校验与启动：地址按链校验格式（TRC20 / EVM，EVM 小写归一化判冲突）；租户覆盖扩展校验 tier 相关字段、`matching_rate` 与配额下限；非 dev 环境缺 `JWT_SECRET` 启动失败。
+
 ## RLS 加固约定
 
 - 双引擎：`engine_admin`（superuser，DDL/迁移/超管路由，绕过 RLS）+ `engine`（`forex_app` 角色，团队长/推广员/connector，受 RLS 约束）。
-- 迁移：`cd backend && python -m app.migrate_rls`（创建 `forex_app` 角色 + 19 张表 RLS 策略，含 tier_histories）；回滚 `--revert`；设 `FOREX_APP_PASSWORD` 时会 `ALTER ROLE forex_app` 设密码。
+- 迁移：`cd backend && python -m app.migrate_rls`（创建 `forex_app` 角色 + 19 张表 RLS 策略，共 20 条，含 tier_histories 与 `rule_configs_platform_template_read`；`001_rls.sql` 自带 `DROP POLICY IF EXISTS`，可重复执行）；回滚 `--revert`；设 `FOREX_APP_PASSWORD` 时会 `ALTER ROLE forex_app` 设密码。
 - 应用连接配 `DATABASE_APP_URL=postgresql+psycopg2://forex_app:<FOREX_APP_PASSWORD>@host/db`（本机 `backend/.env` 已配）；未配时两个引擎都用 superuser，RLS 测试自动跳过。
 - `get_db_with_tenant`（deps.py）在每条请求开始时 `SET LOCAL app.tenant_id`；超管路由用 `get_admin_db`（不设 tenant_id，绕过 RLS）。
 - `tenant_api_credentials` 不启用 RLS（connector 认证表，查询时还没设租户上下文）。
