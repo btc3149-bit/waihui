@@ -65,7 +65,7 @@ def rls_env():
     # drop_all/create_all 会删掉 RLS 策略，需要重新执行迁移
     import psycopg2
     raw_url = settings.database_url.replace("postgresql+psycopg2://", "postgresql://")
-    sql = (Path(__file__).resolve().parent.parent / "migrations" / "001_rls.sql").read_text()
+    sql = (Path(__file__).resolve().parent.parent / "migrations" / "001_rls.sql").read_text(encoding="utf-8")
     conn = psycopg2.connect(raw_url)
     conn.autocommit = True
     try:
