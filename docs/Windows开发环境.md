@@ -58,7 +58,7 @@ copy .env.example backend\.env
 
 ```ini
 DATABASE_URL=postgresql+psycopg2://forex:<你的数据库密码>@127.0.0.1:55432/forex
-JWT_SECRET=随便一个长随机串
+JWT_SECRET=随机长串（非 dev 环境必须配置，否则启动失败）
 PAYOUT_ENC_KEY=用下面的命令生成
 
 # 可选：RLS（应用连接用 forex_app 角色，受 RLS 约束）
@@ -77,13 +77,13 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 cd backend
 $env:ADMIN_USERNAME="admin"; $env:ADMIN_PASSWORD="你的超管密码"
 python -m app.seed            # 建表 + 创建平台超管
-python -m app.migrate_rls     # 建 forex_app 角色 + 19 张表 RLS 策略（可重复执行）
+python -m app.migrate_rls     # 建 forex_app 角色 + 19 张表 RLS 策略（共 20 条策略，可重复执行）
 
-python -m pytest -q           # 期望 59 passed
+python -m pytest -q           # 期望 79 passed
 ```
 
 > 如果 `FOREX_APP_PASSWORD` 设置了，`migrate_rls` 会用它设置 `forex_app` 的密码：
-> `$env:FOREX_APP_PASSWORD="..."; python -m app.migrate_rls`；之后把 `DATABASE_APP_URL` 配上，测试就会在 RLS 生效下跑（`test_rls.py` 等 5 项）。
+> `$env:FOREX_APP_PASSWORD="..."; python -m app.migrate_rls`；之后把 `DATABASE_APP_URL` 配上，测试就会在 RLS 生效下跑（`test_rls.py` 等 6 项）。
 > 不配 `DATABASE_APP_URL` 时两个连接都用 superuser，业务功能照常，但 RLS 相关测试会自动跳过。
 
 启动 API：
@@ -110,7 +110,7 @@ npm run build    # 产出 dist/，后端（uvicorn）会直接托管：http://12
 # connector（Windows 上可以真机跑 MT5 reader；纯测试不需要 MT5 包）
 cd connector
 pip install -r requirements.txt   # MetaTrader5 仅 win32 会装
-python -m pytest -q               # 期望 16 passed
+python -m pytest -q               # 期望 21 passed（含 MT5 读取层 mock 5 项）
 
 # 热钱包签名器
 cd ..\wallet_signer
