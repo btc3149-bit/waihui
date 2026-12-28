@@ -67,7 +67,7 @@ def test_full_mvp_loop(client):
     assert [x["username"] for x in own] == ["p3"]
 
     # ---------- 租户 A 打款：首笔小额试付，再付余款 ----------
-    for name, addr in (("p3", "TAddrP3xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"), ("p2", "TAddrP2xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")):
+    for name, addr in (("p3", "T2eVwvYwVQpTTA2HoLr9bJ2oBckM3cUbjt"), ("p2", "T7qSGDwUAMPLrHMU2su8k9VaiMKaY3mJ2T")):
         r = client.put(f"/api/v1/payouts/address/{nodes[name]}", json={"address": addr, "chain": "TRC20"}, headers=ha)
         assert r.status_code == 200 and r.json()["active_address"] == addr
 
@@ -282,16 +282,16 @@ def test_address_cooldown_and_same_source_flag(client):
     x1 = create_member(client, hx, "x1")["node_id"]
     y1 = create_member(client, hy, "y1")["node_id"]
 
-    addr = "TSharedAddressxxxxxxxxxxxxxxxxxxxxxxxx"
+    addr = "TzYjHCt19egqf46uDGcTRtEPyrt33c2K1k"
     r = client.put(f"/api/v1/payouts/address/{x1}", json={"address": addr}, headers=hx)
     assert r.status_code == 200 and r.json()["active_address"] == addr
 
     # 修改地址：冷静期，active 不变
-    r = client.put(f"/api/v1/payouts/address/{x1}", json={"address": "TNewAddressxxxxxxxxxxxxxxxxxxxxxxxxx"}, headers=hx)
+    r = client.put(f"/api/v1/payouts/address/{x1}", json={"address": "TwbgcVHQpTFi4BZ6SooJabhAWjKGY3K2JK"}, headers=hx)
     assert r.status_code == 200
     body = r.json()
     assert body["active_address"] == addr
-    assert body["pending_address"] == "TNewAddressxxxxxxxxxxxxxxxxxxxxxxxxx"
+    assert body["pending_address"] == "TwbgcVHQpTFi4BZ6SooJabhAWjKGY3K2JK"
     assert body["pending_effective_at"] is not None
 
     # 同一地址出现在另一个租户 -> 同源识别命中，双方 suspect

@@ -464,11 +464,43 @@ def resolve_flag(
             PeriodStatement.member_node_id == node.id,
         )
     )
+    related_items = db.scalars(
+        select(PayoutItem)
+        .join(PeriodStatement, PayoutItem.statement_id == PeriodStatement.id)
+        .where(
+            PeriodStatement.tenant_id == flag.tenant_id,
+            PeriodStatement.period == body.period,
+            PeriodStatement.member_node_id == node.id,
+        )
+    ).all()
+    if any(it.status == "paid" for it in related_items):
+        raise HTTPException(status_code=400, detail="该周期已有已打款佣金，不能没收")
     forfeited_amount = q(stmt.payable) if stmt is not None else q(sum((e.amount for e in payable), Decimal("0")))
     for e in payable:
         e.status = "forfeited"
     if stmt is not None:
         stmt.payable = Decimal("0")
+    # 作废该节点该周期已生成的待打款明细，避免团队长继续执行草稿批次把被没收的佣金付出去
+    affected_batches: set[int] = set()
+    for it in related_items:
+        if it.status in ("pending", "failed"):
+            it.status = "cancelled"
+            affected_batches.add(it.batch_id)
+    db.flush()
+    for batch_id in affected_batches:
+        batch = db.get(PayoutBatch, batch_id)
+        if batch is None or batch.status != "draft":
+            continue
+        remaining = db.scalar(
+            select(func.count())
+            .select_from(PayoutItem)
+            .where(
+                PayoutItem.batch_id == batch.id,
+                PayoutItem.status.in_(["pending", "failed", "paid"]),
+            )
+        )
+        if not remaining:
+            batch.status = "cancelled"
     summary = db.scalar(
         select(PeriodSummary).where(PeriodSummary.tenant_id == flag.tenant_id, PeriodSummary.period == body.period)
     )

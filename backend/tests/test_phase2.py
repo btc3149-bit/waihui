@@ -100,7 +100,7 @@ def test_forfeit_freezes_period_and_blocks_recompute(client):
     assert _d(s["payable_total"]) == _d("180")
 
     # 同一地址绑定在两个租户 -> 双方 suspect，并产生 shared_address 旗标
-    addr = "TForfeitSharedAddressxxxxxxxxxxxxxxxx"
+    addr = "TMZrE7BQ4dfUNTstn5VcQXsE4V3eguFG49"
     assert client.put(f"/api/v1/payouts/address/{t1['leader_node_id']}", json={"address": addr}, headers=h1).status_code == 200
     assert client.put(f"/api/v1/payouts/address/{f2}", json={"address": addr}, headers=h2).status_code == 200
     flag = _flags_for(client, admin, t1["leader_node_id"])[0]
@@ -155,7 +155,7 @@ def test_forfeit_refuses_paid_period(client):
     create_member(client, h1, "p1_a", t1["leader_node_id"])
     _import_and_compute(client, h1, "BrokerP", "P-1", "p1_a")
 
-    addr = "TPaidSharedAddressxxxxxxxxxxxxxxxxxx"
+    addr = "TScfhQSwjSEDmaL51cYTRNC1jEUjBLQyMr"
     client.put(f"/api/v1/payouts/address/{t1['leader_node_id']}", json={"address": addr}, headers=h1)
     client.put(f"/api/v1/payouts/address/{p2}", json={"address": addr}, headers=h2)
     # 首笔 10 + 余款 170，两批付清

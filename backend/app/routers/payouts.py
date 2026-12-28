@@ -11,10 +11,11 @@ from datetime import timedelta
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..config import settings
+from ..locks import advisory_xact_lock
 from ..deps import (
     audit,
     get_db_with_tenant,
@@ -44,6 +45,23 @@ from ..schemas import BatchCreateIn, ExecuteIn, ExchangeConfigIn, PayoutAddressI
 router = APIRouter(prefix="/payouts", tags=["payouts"])
 
 TX_HASH_RE = re.compile(r"^(0x)?[0-9a-fA-F]{64}$")
+TRC20_ADDR_RE = re.compile(r"^T[1-9A-HJ-NP-Za-km-z]{33}$")
+EVM_ADDR_RE = re.compile(r"^0x[0-9a-fA-F]{40}$")
+
+
+def _validate_address(chain: str, address: str) -> None:
+    if chain == "TRC20":
+        ok = bool(TRC20_ADDR_RE.match(address))
+    elif chain in EVM_CHAINS:
+        ok = bool(EVM_ADDR_RE.match(address))
+    else:
+        ok = False
+    if not ok:
+        raise HTTPException(status_code=400, detail=f"收款地址格式与链 {chain} 不匹配")
+
+
+def _norm_address(chain: str, address: str) -> str:
+    return address.lower() if chain in EVM_CHAINS else address
 
 
 def _get_or_create_address(db: Session, tenant_id: int, node_id: int) -> PayoutAddress:
@@ -78,20 +96,25 @@ def _address_out(pa: PayoutAddress) -> dict:
     }
 
 
-def _address_conflicts(db: Session, tenant_id: int, node_id: int, address: str) -> list[PayoutAddress]:
-    """同地址冲突节点（跨租户检测需要超管会话，见 _detect_shared_address）。"""
-    low = address.lower()
+def _address_conflicts(db: Session, tenant_id: int, node_id: int, address: str, chain: str) -> list[PayoutAddress]:
+    """同链同地址冲突节点（EVM 地址小写归一化，TRC20 精确比较；跨租户检测见 _detect_shared_address）。"""
+    target = _norm_address(chain, address)
     rows = db.scalars(select(PayoutAddress).where(PayoutAddress.member_node_id != node_id)).all()
     out = []
     for p in rows:
-        for a in (p.active_address, p.pending_address):
-            if a and a.lower() == low:
-                out.append(p)
-                break
+        if p.active_address and p.chain == chain and _norm_address(chain, p.active_address) == target:
+            out.append(p)
+            continue
+        if (
+            p.pending_address
+            and (p.pending_chain or p.chain) == chain
+            and _norm_address(chain, p.pending_address) == target
+        ):
+            out.append(p)
     return out
 
 
-def _detect_shared_address(tenant_id: int, node_id: int, address: str) -> int:
+def _detect_shared_address(tenant_id: int, node_id: int, address: str, chain: str) -> int:
     """跨租户同地址检测与标记，返回冲突数。
 
     必须看所有租户的 PayoutAddress 并给别的租户的节点写 suspect / RiskFlag；
@@ -101,7 +124,7 @@ def _detect_shared_address(tenant_id: int, node_id: int, address: str) -> int:
 
     adb = AdminSessionLocal()
     try:
-        conflicts = _address_conflicts(adb, tenant_id, node_id, address)
+        conflicts = _address_conflicts(adb, tenant_id, node_id, address, chain)
         if not conflicts:
             return 0
         self_node = adb.get(MemberNode, node_id)
@@ -164,8 +187,6 @@ def _finalize_paid_entries(db: Session, batch: PayoutBatch) -> None:
             CommissionEntry.status == "payable",
             CommissionEntry.beneficiary_node_id == stmt.member_node_id,
         )
-        if batch.broker:
-            q = q.where((CommissionEntry.broker == batch.broker) | (CommissionEntry.broker.is_(None)))
         for e in db.scalars(q).all():
             e.status = "paid"
             e.payout_batch_id = batch.id
@@ -206,13 +227,30 @@ def set_address(
     if user.role == "promoter" and node.id != own_node_id(db, user):
         raise HTTPException(status_code=403, detail="只能绑定自己的收款地址")
     address = body.address.strip()
+    _validate_address(body.chain, address)
     pa = _get_or_create_address(db, user.tenant_id, node.id)
     _promote_pending(pa)
-    if pa.active_address == address:
+    same_active = (
+        pa.active_address is not None
+        and pa.chain == body.chain
+        and _norm_address(body.chain, pa.active_address) == _norm_address(body.chain, address)
+    )
+    if same_active:
+        if pa.pending_address is not None:
+            pa.pending_address = None
+            pa.pending_chain = None
+            pa.pending_effective_at = None
+            audit(
+                db,
+                user.tenant_id,
+                user.id,
+                "payout.address.cancel_pending",
+                f"node={node.id} address={address}",
+            )
         db.commit()
         return _address_out(pa)
 
-    if _detect_shared_address(user.tenant_id, node.id, address):
+    if _detect_shared_address(user.tenant_id, node.id, address, body.chain):
         node.suspect = True
         audit(db, user.tenant_id, user.id, "payout.address.conflict", f"node={node.id} address={address}")
 
@@ -297,6 +335,7 @@ def create_batch(
         if cfg is None or not cfg.enabled:
             raise HTTPException(status_code=400, detail="请先在「交易所提币」里配置 API 凭证")
 
+    advisory_xact_lock(db, "payout_batch", user.tenant_id, body.period)
     open_batch = db.scalar(
         select(PayoutBatch).where(
             PayoutBatch.tenant_id == user.tenant_id,
@@ -591,10 +630,56 @@ def execute_batch(
             detail="热钱包批次不走 execute：请用本地签名器 wallet_signer（取 intents → 本机签名广播 → 逐笔 report）",
         )
 
+    pending = [it for it in items if it.status in ("pending", "failed")]
+    for it in pending:
+        st = db.get(PeriodStatement, it.statement_id)
+        if st is None:
+            continue
+        forfeited = db.scalar(
+            select(CommissionEntry.id)
+            .where(
+                CommissionEntry.tenant_id == batch.tenant_id,
+                CommissionEntry.period == st.period,
+                CommissionEntry.beneficiary_node_id == st.member_node_id,
+                CommissionEntry.status == "forfeited",
+            )
+            .limit(1)
+        )
+        if forfeited is not None:
+            raise HTTPException(status_code=400, detail="该周期佣金已被平台没收，不能执行打款")
+
+    if batch.channel == "manual" and not pending:
+        raise HTTPException(status_code=400, detail="没有待打款项目")
+
+    cfg = None
+    provider = None
+    if batch.channel == "exchange":
+        cfg = _get_exchange_config(db, user.tenant_id)
+        if cfg is None or not cfg.enabled:
+            raise HTTPException(status_code=400, detail="未配置交易所 API 凭证")
+        try:
+            provider = BinanceProvider(
+                api_key=decrypt_secret(cfg.api_key_enc),
+                api_secret=decrypt_secret(cfg.api_secret_enc),
+                base_url=settings.exchange_base_url,
+                timeout=settings.exchange_timeout,
+            )
+        except SecretBoxError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # 条件更新抢占草稿批次：并发的第二次执行会阻塞后得到 rowcount=0 被拒
+    claimed = db.execute(
+        update(PayoutBatch)
+        .where(PayoutBatch.id == batch.id, PayoutBatch.status == "draft")
+        .values(status="executing")
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if not claimed:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="批次正在执行或已结束")
+    db.refresh(batch)
+
     if batch.channel == "manual":
-        pending = [it for it in items if it.status in ("pending", "failed")]
-        if not pending:
-            raise HTTPException(status_code=400, detail="没有待打款项目")
         for it in pending:
             it.status = "paid"
             it.tx_hash = body.tx_ref
@@ -605,19 +690,6 @@ def execute_batch(
         return {"id": batch.id, "status": batch.status, "total_amount": str(batch.total_amount), "tx_ref": batch.tx_ref}
 
     # exchange：逐笔调用交易所提币 API；失败的标 failed，可再次 execute 重试
-    cfg = _get_exchange_config(db, user.tenant_id)
-    if cfg is None or not cfg.enabled:
-        raise HTTPException(status_code=400, detail="未配置交易所 API 凭证")
-    try:
-        provider = BinanceProvider(
-            api_key=decrypt_secret(cfg.api_key_enc),
-            api_secret=decrypt_secret(cfg.api_secret_enc),
-            base_url=settings.exchange_base_url,
-            timeout=settings.exchange_timeout,
-        )
-    except SecretBoxError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
     results = []
     for it in items:
         if it.status not in ("pending", "failed"):
@@ -644,9 +716,12 @@ def execute_batch(
         results.append({"item_id": it.id, "ok": True, "order_id": order_id})
 
     db.flush()
-    all_paid = all(x.status == "paid" for x in items)
-    if all_paid:
+    all_settled = all(x.status in ("paid", "cancelled") for x in items)
+    if all_settled:
         _mark_batch_executed(db, batch, user, body.tx_ref)
+    else:
+        batch.status = "draft"
+        db.flush()
     audit(db, user.tenant_id, user.id, "payout.batch.execute", f"batch={batch.id} channel=exchange results={len(results)}")
     db.commit()
     return {

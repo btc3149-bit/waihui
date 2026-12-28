@@ -1,6 +1,6 @@
 """计酬参数：平台默认模板（封版）+ 租户覆盖校验。"""
 from copy import deepcopy
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 # 方案文档 v2 §3.1 / §3.2 / §3.3 封版默认模板
 DEFAULT_CONFIG: dict = {
@@ -70,6 +70,27 @@ def effective_config(template: dict | None, override: dict | None) -> dict:
     return cfg
 
 
+def _decimal(value, field: str) -> Decimal:
+    if isinstance(value, bool) or value is None or isinstance(value, (dict, list, tuple)):
+        raise ValueError(f"{field} 必须为数字")
+    try:
+        d = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field} 必须为数字") from None
+    if not d.is_finite():
+        raise ValueError(f"{field} 必须为有限数字")
+    return d
+
+
+def _small_int(value, field: str, minimum: int = 0, maximum: int | None = None) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{field} 必须为整数")
+    if value < minimum or (maximum is not None and value > maximum):
+        bound = f"{minimum}~{maximum}" if maximum is not None else f">={minimum}"
+        raise ValueError(f"{field} 超出范围（{bound}）")
+    return value
+
+
 def validate_tenant_override(override: dict, template: dict | None) -> None:
     """租户覆盖必须在平台约束内，否则抛 ValueError。"""
     base = effective_config(template, None)
@@ -86,7 +107,7 @@ def validate_tenant_override(override: dict, template: dict | None) -> None:
         for k, v in rates.items():
             if str(k) not in base["grade_rates"]:
                 raise ValueError(f"未知代数：{k}")
-            rate = Decimal(str(v))
+            rate = _decimal(v, f"grade_rates.{k}")
             if rate < 0 or rate > 1:
                 raise ValueError(f"L{k} 费率超出范围")
         total = sum(Decimal(str(v)) for v in {**base["grade_rates"], **rates}.values())
@@ -103,10 +124,77 @@ def validate_tenant_override(override: dict, template: dict | None) -> None:
         for k, v in gates.items():
             if str(k) not in base["grade_gates"]:
                 raise ValueError(f"未知代数：{k}")
-            if int(v) < int(base["grade_gates"][str(k)]):
+            gate = _small_int(v, f"grade_gates.{k}")
+            if gate < int(base["grade_gates"][str(k)]):
                 raise ValueError(f"L{k} 门控不得低于平台模板 {base['grade_gates'][str(k)]}")
 
     if "payout_cap" in override:
-        cap = Decimal(str(override["payout_cap"]))
+        cap = _decimal(override["payout_cap"], "payout_cap")
         if cap > Decimal(str(base["payout_cap"])) or cap <= 0:
             raise ValueError("payout_cap 不得高于平台封顶")
+
+    for flag in ("matching_enabled", "active_gate_enabled", "dynamic_compression", "tier_enabled"):
+        if flag in override and not isinstance(override[flag], bool):
+            raise ValueError(f"{flag} 必须为布尔值")
+
+    if "matching_rate" in override:
+        rate = _decimal(override["matching_rate"], "matching_rate")
+        cap = _decimal(base["matching_rate"], "平台 matching_rate")
+        if rate < 0 or rate > cap:
+            raise ValueError(f"matching_rate 必须在 0 ~ {cap} 之间")
+
+    if "tier_rules" in override:
+        rules = override["tier_rules"]
+        if not isinstance(rules, dict):
+            raise ValueError("tier_rules 必须为对象")
+        known_tiers = set(base.get("tier_rules", {}))
+        allowed = {"threshold", "extra_generations", "rate_bonus", "leadership_pool_share"}
+        for name, rule in rules.items():
+            if name not in known_tiers:
+                raise ValueError(f"未知 tier：{name}")
+            if not isinstance(rule, dict):
+                raise ValueError(f"tier_rules.{name} 必须为对象")
+            extra_keys = set(rule) - allowed
+            if extra_keys:
+                raise ValueError(f"tier_rules.{name} 含不允许的字段：{sorted(extra_keys)}")
+            missing = {"threshold", "extra_generations", "rate_bonus"} - set(rule)
+            if missing:
+                raise ValueError(f"tier_rules.{name} 缺少字段：{sorted(missing)}")
+            threshold = _decimal(rule["threshold"], f"tier_rules.{name}.threshold")
+            if threshold <= 0:
+                raise ValueError(f"tier_rules.{name}.threshold 必须大于 0")
+            _small_int(
+                rule["extra_generations"], f"tier_rules.{name}.extra_generations", minimum=0, maximum=10
+            )
+            bonus = _decimal(rule["rate_bonus"], f"tier_rules.{name}.rate_bonus")
+            if bonus < 0 or bonus > Decimal("0.10"):
+                raise ValueError(f"tier_rules.{name}.rate_bonus 必须在 0 ~ 0.10 之间")
+            if "leadership_pool_share" in rule:
+                share = _decimal(rule["leadership_pool_share"], f"tier_rules.{name}.leadership_pool_share")
+                if share < 0 or share >= 1:
+                    raise ValueError(f"tier_rules.{name}.leadership_pool_share 必须在 [0, 1) 之间")
+
+    if "tier_extra_rates" in override:
+        rates = override["tier_extra_rates"]
+        if not isinstance(rates, dict):
+            raise ValueError("tier_extra_rates 必须为对象")
+        known = set(base.get("tier_extra_rates", {}))
+        for k, v in rates.items():
+            if str(k) not in known:
+                raise ValueError(f"未知额外代数：{k}")
+            rate = _decimal(v, f"tier_extra_rates.{k}")
+            if rate < 0 or rate > 1:
+                raise ValueError(f"L{k} 额外费率超出范围")
+
+    if "tier_extra_gates" in override:
+        gates = override["tier_extra_gates"]
+        if not isinstance(gates, dict):
+            raise ValueError("tier_extra_gates 必须为对象")
+        known = set(base.get("tier_extra_gates", {}))
+        for k, v in gates.items():
+            if str(k) not in known:
+                raise ValueError(f"未知额外代数：{k}")
+            gate = _small_int(v, f"tier_extra_gates.{k}", minimum=0, maximum=100)
+            base_gate = int(base["tier_extra_gates"][str(k)])
+            if gate < base_gate:
+                raise ValueError(f"L{k} 额外门控不得低于平台模板 {base_gate}")
