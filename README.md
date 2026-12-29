@@ -1,7 +1,7 @@
 # 外汇会员系统 · EA 盈利分成 + 团队计酬 SaaS
 
 > 方案文档：[`docs/方案文档-v2.md`](docs/方案文档-v2.md)（2026-12-27 拍板稿，v2.0）
-> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；后端 79 项（含 RLS 6 项、三期 6 项、四期 8 项、审计修复回归 19 项）、connector 21 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
+> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；后端 96 项（含 RLS 6 项、三期 6 项、四期 8 项、审计修复回归 19 项、密码管理 17 项）、connector 21 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
 
 ## 一句话
 
@@ -29,7 +29,7 @@ backend/               FastAPI + SQLAlchemy 2 + PostgreSQL（一期 MVP 模块 1
     migrate_rls.py     RLS 加固迁移（创建 forex_app 角色 + RLS 策略）
     docker-entrypoint.sh  容器启动：seed → migrate_rls → uvicorn
   migrations/          SQL 迁移（001_rls.sql / 002_rls_revert.sql）
-  tests/               pytest（79 项，含 RLS 6 项 / 三期 6 项 / 四期 8 项 / 审计修复回归 19 项；全部在 RLS 生效下运行）
+  tests/               pytest（96 项，含 RLS 6 项 / 三期 6 项 / 四期 8 项 / 审计修复回归 19 项 / 密码管理 17 项；全部在 RLS 生效下运行）
 frontend/              Vue3 + Element Plus + Vite 单页应用（按角色自动切换三个端）
   src/views/admin/     总端：租户管理、全局台账、平台结算、参数模板、跨租户风控
   src/views/tenant/    子端：概览、归属树、交易账户、结算接入、台账、打款、计酬参数
@@ -241,7 +241,7 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 ## 测试
 
 ```
-后端：79 passed  （规则引擎 15 + 隔离 3 + 验收 5 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 8 + 审计修复回归 19）
+后端：96 passed  （规则引擎 16 + 隔离 3 + 验收 4 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 8 + 审计修复回归 19 + 密码管理 17）
   └ 审计修复回归 19 = test_audit_fixes.py 6（F1–F5）+ test_audit_f6_f14.py 13（F6–F14）
 connector：21 passed  （解析器 6 + 配置 6 + 客户端 4 + MT5 读取层 5）
 wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算兜底 + gasPrice 缓冲）
@@ -253,6 +253,7 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 - `tests/test_audit_fixes.py`：**审计 F1–F5 回归**——部分打款批次不可取消、failed 明细占额度并阻止重复建批、取消批次释放额度且不可重试、负调整重算幂等、平台规则模板对租户计算生效、未取消批次阻止重算。
 - `tests/test_audit_f6_f14.py`：**审计 F6–F14 回归**——改回当前地址清 pending、租户覆盖高级字段校验、地址格式与链校验、forfeit 作废草稿批次并阻止执行、并发建批/执行/计算串行化、broker 维度标记 paid、非 dev 环境 JWT_SECRET 必填、同链同地址冲突识别、配额下限、重名并发 409。
 
+- `tests/test_password_management.py`：**密码管理**——新密码规则（≥8 位且同时含字母与数字）、登录用户自助改密码（校验原密码、写审计 `auth.change_password`）、超管可重置任意租户账号 / 团队长仅能重置本租户推广员（跨租户 404、写审计 `user.reset_password`）、租户用户列表权限、归属树带 `user_id`。
 - `tests/test_engine.py`：级差表合计 90%、门控（1 人 2 代 / 2 人 4 代 / 3 人 6 代）、亏损月、匹配 10% 且不递归、99% 封顶、回冲结转不为负、租户覆盖校验、深合并。
 - `tests/test_isolation.py`：双租户互不可见、停用租户被拦、推广员只看自己。
 - `tests/test_acceptance.py`：**一期验收**——两个测试租户各自录入结算单、各自算酬互不可见、打款批次（含首笔试付与余款）、总端全可见、平台结算；多券商合并 + 回冲结转；CSV 导入 + 租户覆盖；地址冷静期 + 同源识别。
