@@ -18,18 +18,34 @@
         <span>
           <el-tag size="small" type="info">{{ roleLabel }}</el-tag>
           <span class="who">{{ auth.displayName }}</span>
+          <el-button size="small" @click="openPwd">修改密码</el-button>
           <el-button size="small" @click="logout">退出</el-button>
         </span>
       </el-header>
       <el-main><router-view /></el-main>
     </el-container>
+
+    <el-dialog v-model="pwdDlg" title="修改密码" width="420px">
+      <el-form :model="pwdForm" label-width="100px">
+        <el-form-item label="原密码"><el-input v-model="pwdForm.old_password" show-password /></el-form-item>
+        <el-form-item label="新密码"><el-input v-model="pwdForm.new_password" show-password placeholder="至少 8 位，含字母与数字" /></el-form-item>
+        <el-form-item label="确认新密码"><el-input v-model="pwdForm.confirm" show-password /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pwdDlg = false">取消</el-button>
+        <el-button type="primary" :loading="pwdSaving" @click="submitPwd">保存</el-button>
+      </template>
+    </el-dialog>
   </el-container>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import api, { errMsg } from '../api'
 import { auth, clearAuth } from '../store'
+import { passwordError } from '../password'
 
 const route = useRoute()
 const router = useRouter()
@@ -63,6 +79,44 @@ const MENUS = {
 const ROLE = { super_admin: '平台超管', tenant_leader: '团队长', promoter: '推广员' }
 const menus = computed(() => MENUS[auth.role] || [])
 const roleLabel = computed(() => ROLE[auth.role] || auth.role)
+
+const pwdDlg = ref(false)
+const pwdSaving = ref(false)
+const pwdForm = reactive({ old_password: '', new_password: '', confirm: '' })
+
+function openPwd() {
+  Object.assign(pwdForm, { old_password: '', new_password: '', confirm: '' })
+  pwdDlg.value = true
+}
+
+async function submitPwd() {
+  if (!pwdForm.old_password || !pwdForm.new_password) {
+    ElMessage.warning('请填写完整')
+    return
+  }
+  const err = passwordError(pwdForm.new_password)
+  if (err) {
+    ElMessage.warning(err)
+    return
+  }
+  if (pwdForm.new_password !== pwdForm.confirm) {
+    ElMessage.warning('两次输入的新密码不一致')
+    return
+  }
+  pwdSaving.value = true
+  try {
+    await api.post('/auth/change-password', {
+      old_password: pwdForm.old_password,
+      new_password: pwdForm.new_password,
+    })
+    ElMessage.success('密码已修改')
+    pwdDlg.value = false
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    pwdSaving.value = false
+  }
+}
 
 function logout() {
   clearAuth()

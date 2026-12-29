@@ -36,6 +36,11 @@
           <el-tag :type="row.status === 'active' ? 'success' : 'info'" size="small">{{ row.status === 'active' ? '正常' : '停用' }}</el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="操作" width="110">
+        <template #default="{ row }">
+          <el-button v-if="row.role === 'promoter'" size="small" @click="openReset(row)">重置密码</el-button>
+        </template>
+      </el-table-column>
     </el-table>
 
     <h4 style="margin-top: 16px">晋级历史</h4>
@@ -67,6 +72,17 @@
         <el-button type="primary" :loading="saving" @click="submit">创建</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="resetDlg" :title="`重置密码：${resetTarget.username || ''}`" width="420px">
+      <el-form :model="resetForm" label-width="100px">
+        <el-form-item label="新密码"><el-input v-model="resetForm.new_password" show-password placeholder="至少 8 位，含字母与数字" /></el-form-item>
+        <el-form-item label="确认新密码"><el-input v-model="resetForm.confirm" show-password /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="resetDlg = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitReset">重置</el-button>
+      </template>
+    </el-dialog>
   </el-card>
 </template>
 
@@ -75,6 +91,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../../api'
 import { auth, fmt } from '../../store'
+import { passwordError } from '../../password'
 
 const tree = ref([])
 const members = ref([])
@@ -83,6 +100,9 @@ const loading = ref(false)
 const dlg = ref(false)
 const saving = ref(false)
 const form = reactive({ parent_node_id: null, username: '', password: '', display_name: '' })
+const resetDlg = ref(false)
+const resetTarget = reactive({ user_id: null, username: '' })
+const resetForm = reactive({ new_password: '', confirm: '' })
 
 async function load() {
   loading.value = true
@@ -113,6 +133,36 @@ async function submit() {
     ElMessage.success('成员已创建，可登录成员端')
     dlg.value = false
     await load()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    saving.value = false
+  }
+}
+
+function openReset(row) {
+  Object.assign(resetTarget, { user_id: row.user_id, username: row.username })
+  Object.assign(resetForm, { new_password: '', confirm: '' })
+  resetDlg.value = true
+}
+
+async function submitReset() {
+  const err = passwordError(resetForm.new_password)
+  if (err) {
+    ElMessage.warning(err)
+    return
+  }
+  if (resetForm.new_password !== resetForm.confirm) {
+    ElMessage.warning('两次输入的新密码不一致')
+    return
+  }
+  saving.value = true
+  try {
+    await api.put(`/tenants/${auth.tenantId}/users/${resetTarget.user_id}/reset-password`, {
+      new_password: resetForm.new_password,
+    })
+    ElMessage.success('密码已重置')
+    resetDlg.value = false
   } catch (e) {
     ElMessage.error(errMsg(e))
   } finally {

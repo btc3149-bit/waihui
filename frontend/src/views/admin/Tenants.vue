@@ -29,13 +29,14 @@
         <template #default="{ row }">{{ row.max_members }} / {{ row.max_nodes }}</template>
       </el-table-column>
       <el-table-column prop="created_at" label="创建时间" width="220" />
-      <el-table-column label="操作" width="320">
+      <el-table-column label="操作" width="420">
         <template #default="{ row }">
           <el-button size="small" :type="row.status === 'active' ? 'warning' : 'success'" @click="toggle(row)">
             {{ row.status === 'active' ? '停用' : '启用' }}
           </el-button>
           <el-button size="small" @click="issueCred(row)">签发 API 凭证</el-button>
           <el-button size="small" @click="openQuota(row)">配额</el-button>
+          <el-button size="small" @click="openUsers(row)">用户 / 重置密码</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -68,6 +69,33 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="usersDlg" :title="`租户用户：${usersTenant.name || ''}`" width="620px">
+      <el-table :data="users" v-loading="usersLoading" stripe size="small">
+        <el-table-column prop="id" label="用户ID" width="80" />
+        <el-table-column prop="username" label="账号" />
+        <el-table-column prop="display_name" label="显示名称" />
+        <el-table-column label="角色" width="110">
+          <template #default="{ row }">{{ row.role === 'tenant_leader' ? '团队长' : row.role === 'promoter' ? '推广员' : row.role }}</template>
+        </el-table-column>
+        <el-table-column label="操作" width="110">
+          <template #default="{ row }">
+            <el-button size="small" @click="openReset(row)">重置密码</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-dialog>
+
+    <el-dialog v-model="resetDlg" :title="`重置密码：${resetTarget.username || ''}`" width="420px">
+      <el-form :model="resetForm" label-width="100px">
+        <el-form-item label="新密码"><el-input v-model="resetForm.new_password" show-password placeholder="至少 8 位，含字母与数字" /></el-form-item>
+        <el-form-item label="确认新密码"><el-input v-model="resetForm.confirm" show-password /></el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="resetDlg = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submitReset">重置</el-button>
+      </template>
+    </el-dialog>
+
     <el-dialog v-model="dlg" title="新建团队长租户" width="480px">
       <el-form :model="form" label-width="100px">
         <el-form-item label="团队名称"><el-input v-model="form.name" /></el-form-item>
@@ -93,6 +121,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api, { errMsg } from '../../api'
+import { passwordError } from '../../password'
 
 const rows = ref([])
 const loading = ref(false)
@@ -103,6 +132,13 @@ const credKey = ref('')
 const quotaDlg = ref(false)
 const quotaForm = reactive({ id: null, billing_plan: 'free', max_members: 1000, max_nodes: 10000 })
 const form = reactive({ name: '', code: '', leader_username: '', leader_password: '', platform_route: 'escrow' })
+const usersDlg = ref(false)
+const usersLoading = ref(false)
+const usersTenant = reactive({ id: null, name: '' })
+const users = ref([])
+const resetDlg = ref(false)
+const resetTarget = reactive({ tenant_id: null, user_id: null, username: '' })
+const resetForm = reactive({ new_password: '', confirm: '' })
 
 async function load() {
   loading.value = true
@@ -186,6 +222,50 @@ async function issueCred(row) {
     credDlg.value = true
   } catch (e) {
     if (e !== 'cancel') ElMessage.error(errMsg(e))
+  }
+}
+
+async function openUsers(row) {
+  Object.assign(usersTenant, { id: row.id, name: row.name })
+  users.value = []
+  usersDlg.value = true
+  usersLoading.value = true
+  try {
+    users.value = (await api.get(`/tenants/${row.id}/users`)).data
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    usersLoading.value = false
+  }
+}
+
+function openReset(user) {
+  Object.assign(resetTarget, { tenant_id: usersTenant.id, user_id: user.id, username: user.username })
+  Object.assign(resetForm, { new_password: '', confirm: '' })
+  resetDlg.value = true
+}
+
+async function submitReset() {
+  const err = passwordError(resetForm.new_password)
+  if (err) {
+    ElMessage.warning(err)
+    return
+  }
+  if (resetForm.new_password !== resetForm.confirm) {
+    ElMessage.warning('两次输入的新密码不一致')
+    return
+  }
+  saving.value = true
+  try {
+    await api.put(`/tenants/${resetTarget.tenant_id}/users/${resetTarget.user_id}/reset-password`, {
+      new_password: resetForm.new_password,
+    })
+    ElMessage.success('密码已重置')
+    resetDlg.value = false
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    saving.value = false
   }
 }
 

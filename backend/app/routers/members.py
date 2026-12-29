@@ -127,6 +127,7 @@ def member_tree(user: User = Depends(require_tenant_member), db: Session = Depen
     by_id = {
         n.id: {
             "node_id": n.id,
+            "user_id": u.id,
             "parent_node_id": n.parent_id,
             "username": u.username,
             "display_name": u.display_name,
