@@ -216,6 +216,7 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 | 晋级历史 | tier 变化写 `TierHistory`（同节点同周期同结果不重复）；`GET /api/v1/tenants/{id}/tier-history`；成员列表/归属树带 `tier` 字段 | `app/engine/commission.py`、`tenants.py` |
 | 审计日志查询 | 超管全量（按 tenant/action 前缀过滤）；团队长看本租户（RLS）；推广员 403 | `GET /api/v1/platform/audit-logs`、`GET /api/v1/audit-logs` |
 | 登录防爆破 | 同一 (用户名, IP) 在 `LOGIN_LOCK_MINUTES` 内失败达 `LOGIN_MAX_FAILURES` 次锁定，返回 429；成功清零；登录/认证查询用超管会话（登录前未知租户） | `POST /api/v1/auth/login` |
+| 密码管理 | 新密码规则：长度 ≥ 8 且同时含字母与数字。登录用户自助改密码（校验原密码、写审计 `auth.change_password`）；超管可重置任意租户账号、团队长只能重置本租户推广员（跨租户 404、写审计 `user.reset_password`）；三端顶栏「修改密码」弹窗，归属树/租户用户列表带「重置密码」 | `POST /api/v1/auth/change-password`、`GET /api/v1/tenants/{id}/users`、`PUT /api/v1/tenants/{id}/users/{user_id}/reset-password` |
 | 测试期 RLS 全覆盖 | `conftest.reset_db` 每次重建表后重放 `001_rls.sql`：全部业务测试在 `forex_app` + RLS 下运行；`SET LOCAL` 改为 session 级 `set_config` 在每个事务 `after_begin` 重放（commit 不丢上下文） | `backend/tests/conftest.py`、`app/database.py` |
 | 部署产物 | 多阶段 `backend/Dockerfile`（Node 构建前端 + Python 运行时，内置 `/frontend/dist`）；`docker-entrypoint.sh`（seed → migrate_rls → uvicorn）；`scripts/backup.sh`（pg_dump -Fc + openssl AES-256 + 日7/周4/月6 保留）与 `restore.sh`；`docs/部署文档.md` | `docker-compose.yml`、`scripts/` |
 

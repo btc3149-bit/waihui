@@ -10,8 +10,8 @@ from ..database import get_admin_db
 from ..deps import audit, get_current_user, require_super_admin, require_tenant_leader
 from ..engine.params import effective_config, validate_tenant_override
 from ..models import MemberNode, RuleConfig, Tenant, TenantApiCredential, TierHistory, User
-from ..schemas import RuleConfigIn, TenantCreate, TenantPatch
-from ..security import hash_password
+from ..schemas import ResetPasswordIn, RuleConfigIn, TenantCreate, TenantPatch
+from ..security import hash_password, validate_password_strength
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
 
@@ -189,6 +189,70 @@ def revoke_api_credential(
     audit(db, tenant_id, admin.id, "tenant.api_credential.revoke", cred.key_prefix)
     db.commit()
     return {"id": cred.id, "status": cred.status}
+
+
+def _users_out(users: list[User]) -> list[dict]:
+    return [
+        {
+            "id": u.id,
+            "username": u.username,
+            "display_name": u.display_name,
+            "role": u.role,
+            "status": u.status,
+        }
+        for u in users
+    ]
+
+
+def _require_tenant_user_manager(user: User, tenant_id: int) -> None:
+    """超管可管理任意租户；团队长只能管理本租户；跨租户按 404 隐藏。"""
+    if user.role == "super_admin":
+        return
+    if user.role == "tenant_leader":
+        if user.tenant_id != tenant_id:
+            raise HTTPException(status_code=404, detail="租户不存在")
+        return
+    raise HTTPException(status_code=403, detail="无权限")
+
+
+@router.get("/{tenant_id}/users")
+def list_tenant_users(
+    tenant_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_admin_db),
+):
+    _require_tenant_user_manager(user, tenant_id)
+    _get_tenant(db, tenant_id)
+    users = db.scalars(
+        select(User).where(User.tenant_id == tenant_id, User.role != "super_admin").order_by(User.id)
+    ).all()
+    return _users_out(users)
+
+
+@router.put("/{tenant_id}/users/{user_id}/reset-password")
+def reset_user_password(
+    tenant_id: int,
+    user_id: int,
+    body: ResetPasswordIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_admin_db),
+):
+    """超管重置任意租户账号密码；团队长重置本租户推广员密码。跨租户 404。"""
+    _require_tenant_user_manager(user, tenant_id)
+    _get_tenant(db, tenant_id)
+    target = db.get(User, user_id)
+    if target is None or target.tenant_id != tenant_id:
+        raise HTTPException(status_code=404, detail="用户不存在")
+    if user.role == "tenant_leader" and target.role != "promoter":
+        raise HTTPException(status_code=403, detail="团队长只能重置本租户推广员密码")
+    try:
+        validate_password_strength(body.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    target.password_hash = hash_password(body.new_password)
+    audit(db, tenant_id, user.id, "user.reset_password", f"user_id={target.id} username={target.username}")
+    db.commit()
+    return {"status": "ok", "user_id": target.id, "username": target.username}
 
 
 @router.get("/{tenant_id}/tiers")

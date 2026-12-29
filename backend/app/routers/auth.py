@@ -13,10 +13,10 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_admin_db
-from ..deps import get_current_user
+from ..deps import audit, get_current_user
 from ..models import Tenant, User
-from ..schemas import LoginIn, TokenOut
-from ..security import create_access_token, verify_password
+from ..schemas import ChangePasswordIn, LoginIn, TokenOut
+from ..security import create_access_token, hash_password, validate_password_strength, verify_password
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -87,6 +87,26 @@ def login(body: LoginIn, request: Request, db: Session = Depends(get_admin_db)):
         user_id=user.id,
         display_name=user.display_name,
     )
+
+
+@router.post("/change-password")
+def change_password(
+    body: ChangePasswordIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_admin_db),
+):
+    if not verify_password(body.old_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="原密码错误")
+    try:
+        validate_password_strength(body.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if verify_password(body.new_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="新密码不能与原密码相同")
+    user.password_hash = hash_password(body.new_password)
+    audit(db, user.tenant_id, user.id, "auth.change_password", f"username={user.username}")
+    db.commit()
+    return {"status": "ok"}
 
 
 @router.get("/me")

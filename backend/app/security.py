@@ -24,6 +24,17 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+PASSWORD_MIN_LENGTH = 8
+
+
+def validate_password_strength(password: str) -> None:
+    """新密码强度：长度 >= 8，且至少含一个字母与一个数字。不合规抛 ValueError。"""
+    if len(password or "") < PASSWORD_MIN_LENGTH:
+        raise ValueError(f"密码长度至少 {PASSWORD_MIN_LENGTH} 位")
+    if not any(ch.isalpha() for ch in password) or not any(ch.isdigit() for ch in password):
+        raise ValueError("密码必须同时包含字母与数字")
+
+
 def create_access_token(user) -> str:
     payload = {
         "sub": str(user.id),
