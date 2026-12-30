@@ -35,7 +35,7 @@ def _setup_chain(client, code):
     """租户 leader(root) -> a -> b，关活跃门控使 L1/L2 都发：fee 1000 on b => a=180, root=168。"""
     admin = admin_headers(client)
     t = create_tenant(client, admin, code, f"leader_{code}")
-    h = login(client, f"leader_{code}", "leader-pass")
+    h = login(client, f"leader_{code}", "leader-pass1")
     a = create_member(client, h, f"{code}_a", t["leader_node_id"])["node_id"]
     b = create_member(client, h, f"{code}_b", a)["node_id"]
     r = client.put(
@@ -180,7 +180,7 @@ def test_tenant_override_rejects_invalid_advanced_fields():
 def test_tenant_override_http_rejects_invalid_matching_rate(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "f7", "leader_f7")
-    h = login(client, "leader_f7", "leader-pass")
+    h = login(client, "leader_f7", "leader-pass1")
     r = client.put(f"/api/v1/tenants/{t['id']}/rules", json={"config": {"matching_rate": "0.5"}}, headers=h)
     assert r.status_code == 400
 
@@ -191,7 +191,7 @@ def test_tenant_override_http_rejects_invalid_matching_rate(client):
 def test_address_format_and_chain_validation(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "f8", "leader_f8")
-    h = login(client, "leader_f8", "leader-pass")
+    h = login(client, "leader_f8", "leader-pass1")
     node = t["leader_node_id"]
 
     bad = [
@@ -347,7 +347,7 @@ def test_concurrent_compute_period_serialized(client):
 def test_batch_with_broker_marks_all_broker_entries_paid(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "f11", "leader_f11")
-    h = login(client, "leader_f11", "leader-pass")
+    h = login(client, "leader_f11", "leader-pass1")
     create_member(client, h, "f11_m1")
     _import_and_compute(client, h, PERIOD, "f11_m1", broker="BrokerA")
     _import_and_compute(client, h, PERIOD, "f11_m1", broker="BrokerB")
@@ -409,7 +409,7 @@ def test_jwt_secret_required_outside_dev(monkeypatch):
 def test_address_conflict_detection_scoped_by_chain_and_case(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "f13", "leader_f13")
-    h = login(client, "leader_f13", "leader-pass")
+    h = login(client, "leader_f13", "leader-pass1")
     n1 = create_member(client, h, "f13_n1")["node_id"]
     n2 = create_member(client, h, "f13_n2")["node_id"]
     n3 = create_member(client, h, "f13_n3")["node_id"]
@@ -451,7 +451,7 @@ def test_tenant_patch_quota_lower_bounds(client):
 def test_member_create_duplicate_username_race_returns_409(client, monkeypatch):
     admin = admin_headers(client)
     create_tenant(client, admin, "f14b", "leader_f14b")
-    h = login(client, "leader_f14b", "leader-pass")
+    h = login(client, "leader_f14b", "leader-pass1")
     create_member(client, h, "dup_user")
 
     import app.routers.members as members_mod
@@ -468,5 +468,5 @@ def test_member_create_duplicate_username_race_returns_409(client, monkeypatch):
             self._s.close()
 
     monkeypatch.setattr(members_mod, "AdminSessionLocal", lambda: _NoExisting())
-    r = client.post("/api/v1/members", json={"username": "dup_user", "password": "member-pass"}, headers=h)
+    r = client.post("/api/v1/members", json={"username": "dup_user", "password": "member-pass1"}, headers=h)
     assert r.status_code == 409, r.text

@@ -71,7 +71,7 @@ def test_detect_batch_anomalies_pure():
 def test_batch_concentration_and_spike_flag(client, monkeypatch):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-an", "leader_an")
-    h = login(client, "leader_an", "leader-pass")
+    h = login(client, "leader_an", "leader-pass1")
     a = create_member(client, h, "an_a")["node_id"]
     create_member(client, h, "an_b", a)
 
@@ -142,7 +142,7 @@ def test_batch_concentration_and_spike_flag(client, monkeypatch):
 def test_risk_scan_includes_payout_anomalies(client, monkeypatch):
     admin = admin_headers(client)
     create_tenant(client, admin, "team-as", "leader_as")
-    h = login(client, "leader_as", "leader-pass")
+    h = login(client, "leader_as", "leader-pass1")
     a = create_member(client, h, "as_a")
     monkeypatch.setattr(settings, "first_payout_cap", Decimal("100000"))
     # 单节点业绩费 → 根节点 180
@@ -177,7 +177,7 @@ def test_risk_scan_includes_payout_anomalies(client, monkeypatch):
 def test_cascade_reconcile_flow(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-cs", "leader_cs", route="cascade")
-    h = login(client, "leader_cs", "leader-pass")
+    h = login(client, "leader_cs", "leader-pass1")
     create_member(client, h, "cs_a")
     _import(
         client,
@@ -222,7 +222,7 @@ def test_cascade_reconcile_flow(client):
 
     # escrow 租户不能走 cascade 对账
     create_tenant(client, admin, "team-es", "leader_es")
-    he = login(client, "leader_es", "leader-pass")
+    he = login(client, "leader_es", "leader-pass1")
     create_member(client, he, "es_a")
     _import(
         client,
@@ -248,8 +248,8 @@ def test_risk_clusters_groups_shared_address_and_account(client):
     admin = admin_headers(client)
     create_tenant(client, admin, "team-cl1", "leader_cl1")
     create_tenant(client, admin, "team-cl2", "leader_cl2")
-    h1 = login(client, "leader_cl1", "leader-pass")
-    h2 = login(client, "leader_cl2", "leader-pass")
+    h1 = login(client, "leader_cl1", "leader-pass1")
+    h2 = login(client, "leader_cl2", "leader-pass1")
     n1 = create_member(client, h1, "cl_1")["node_id"]
     n2 = create_member(client, h2, "cl_2")["node_id"]
 
@@ -284,7 +284,7 @@ def test_risk_clusters_groups_shared_address_and_account(client):
 def test_tier_history_recorded_once(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-th", "leader_th")
-    h = login(client, "leader_th", "leader-pass")
+    h = login(client, "leader_th", "leader-pass1")
     create_member(client, h, "th_a")
     r = client.put(
         f"/api/v1/tenants/{t['id']}/rules",
@@ -323,7 +323,7 @@ def test_tier_history_recorded_once(client):
 
     # 别的租户团队长不能看
     create_tenant(client, admin, "team-th2", "leader_th2")
-    h2 = login(client, "leader_th2", "leader-pass")
+    h2 = login(client, "leader_th2", "leader-pass1")
     assert client.get(f"/api/v1/tenants/{t['id']}/tier-history", headers=h2).status_code == 403
 
 
@@ -333,7 +333,7 @@ def test_tier_history_recorded_once(client):
 def test_audit_logs_admin_and_tenant(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-au", "leader_au")
-    h = login(client, "leader_au", "leader-pass")
+    h = login(client, "leader_au", "leader-pass1")
     create_member(client, h, "au_a")
     create_tenant(client, admin, "team-au2", "leader_au2")
 
@@ -353,7 +353,7 @@ def test_audit_logs_admin_and_tenant(client):
     assert not any("team-au2" in (x["detail"] or "") for x in mine)
 
     # 推广员 403
-    hm = login(client, "au_a", "member-pass")
+    hm = login(client, "au_a", "member-pass1")
     assert client.get("/api/v1/audit-logs", headers=hm).status_code == 403
 
 
@@ -369,22 +369,22 @@ def test_login_lockout_after_repeated_failures(client):
         r = client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "wrong-pass"})
         assert r.status_code == 401
     # 已锁定：即使密码正确也 429
-    r = client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass"})
+    r = client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass1"})
     assert r.status_code == 429 and "尝试过多" in r.json()["detail"]
 
     # 解锁后正确密码可登录
     reset_login_limits()
-    r = client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass"})
+    r = client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass1"})
     assert r.status_code == 200
 
     # 成功登录会清零失败计数：先错一次（不影响），成功，再错 4 次仍不到锁定
     reset_login_limits()
     assert client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "bad"}).status_code == 401
-    assert client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass"}).status_code == 200
+    assert client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass1"}).status_code == 200
     for _ in range(settings.login_max_failures - 1):
         assert client.post("/api/v1/auth/login", json={"username": "leader_lk", "password": "bad"}).status_code == 401
     assert client.post(
-        "/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass"}
+        "/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass1"}
     ).status_code == 200
 
 

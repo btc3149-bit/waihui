@@ -79,7 +79,7 @@ def test_super_admin_can_reset_any_tenant_user(client):
         headers=ah,
     )
     assert r.status_code == 200, r.text
-    assert client.post("/api/v1/auth/login", json={"username": "rsta_m1", "password": "member-pass"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"username": "rsta_m1", "password": "member-pass1"}).status_code == 401
     login(client, "rsta_m1", "ResetPass789")
     logs = client.get(
         "/api/v1/platform/audit-logs",
@@ -117,7 +117,7 @@ def test_tenant_leader_cannot_reset_cross_tenant(client):
         headers=lh_a,
     )
     assert r.status_code == 404
-    login(client, "rstd_m1", "member-pass")
+    login(client, "rstd_m1", "member-pass1")
 
 
 def test_tenant_leader_cannot_reset_leader(client):
@@ -132,7 +132,7 @@ def test_tenant_leader_cannot_reset_leader(client):
 
 def test_promoter_cannot_reset_password(client):
     _, tenant, _, _ = _setup_tenant(client, "rstf", "leader_rstf")
-    ph = login(client, "rstf_m1", "member-pass")
+    ph = login(client, "rstf_m1", "member-pass1")
     r = client.put(
         f"/api/v1/tenants/{tenant['id']}/users/{tenant['leader_user_id']}/reset-password",
         json={"new_password": "ResetPass999"},
@@ -155,7 +155,7 @@ def test_reset_password_validation_and_missing_user(client):
         == 404
     )
     assert client.put(base, json={"new_password": "ResetPass999"}).status_code == 401
-    login(client, "rstg_m1", "member-pass")
+    login(client, "rstg_m1", "member-pass1")
 
 
 def test_list_tenant_users_permissions(client):
@@ -166,7 +166,7 @@ def test_list_tenant_users_permissions(client):
     assert {u["username"] for u in r.json()} == {"leader_lsth", "lsth_m1"}
     assert client.get(f"/api/v1/tenants/{tenant_a['id']}/users", headers=lh_a).status_code == 200
     assert client.get(f"/api/v1/tenants/{tenant_b['id']}/users", headers=lh_a).status_code == 404
-    ph = login(client, "lsth_m1", "member-pass")
+    ph = login(client, "lsth_m1", "member-pass1")
     assert client.get(f"/api/v1/tenants/{tenant_a['id']}/users", headers=ph).status_code == 403
     assert member_a["user_id"]
 

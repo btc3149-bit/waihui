@@ -20,7 +20,7 @@ from ..deps import (
 )
 from ..models import MemberNode, Tenant, TradingAccount, User
 from ..schemas import AccountCreate, MemberCreate
-from ..security import hash_password
+from ..security import hash_password, validate_password_strength
 
 router = APIRouter(tags=["members"])
 
@@ -52,6 +52,10 @@ def _member_out(node: MemberNode, user: User) -> dict:
 @router.post("/members")
 def create_member(body: MemberCreate, user: User = Depends(require_tenant_member), db: Session = Depends(get_db_with_tenant)):
     tenant_id = user.tenant_id
+    try:
+        validate_password_strength(body.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if user.role == "promoter":
         own = own_node_id(db, user)
         if body.parent_node_id is not None and body.parent_node_id != own:

@@ -5,8 +5,9 @@
 # ---- 阶段 1：构建前端 ----
 FROM node:22-alpine AS web
 WORKDIR /web
-COPY frontend/package.json ./
-RUN npm install --no-audit --no-fund
+# package*.json：有 package-lock.json（已提交时）就用 npm ci 锁版本，没有就退回 npm install
+COPY frontend/package*.json ./
+RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 COPY frontend/ ./
 RUN npm run build
 

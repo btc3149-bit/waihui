@@ -154,7 +154,8 @@ function Stop-Server {
     $savedPid = 0
     if ($raw -and [int]::TryParse([string]$raw.Trim(), [ref]$savedPid)) {
       $p = Get-Process -Id $savedPid -ErrorAction SilentlyContinue
-      if ($p) {
+      # 只杀确认是我们这个 uvicorn 的进程：pid 文件可能是旧的，PID 被系统复用后不能误杀别的进程
+      if ($p -and (Test-IsOurs $savedPid)) {
         Stop-Process -Id $savedPid -Force -ErrorAction SilentlyContinue
         $stopped += $savedPid
       }
@@ -185,8 +186,8 @@ function Show-Status {
   Write-Host "[local-server] bind:      ${BindHost}:$Port"
   $savedPid = 0
   if (Test-Path $PidFile) {
-    $raw = (Get-Content -Path $PidFile | Select-Object -First 1)
-    [void][int]::TryParse([string]$raw.Trim(), [ref]$savedPid)
+    $raw = (Get-Content -Path $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($raw) { [void][int]::TryParse([string]$raw.Trim(), [ref]$savedPid) }
   }
   if ($savedPid -ne 0 -and (Get-Process -Id $savedPid -ErrorAction SilentlyContinue)) {
     Write-Host "[local-server] pid file:  $savedPid (running)"

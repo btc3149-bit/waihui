@@ -93,7 +93,7 @@ def admin_headers(client: TestClient) -> dict:
     return login(client, ADMIN_USERNAME, ADMIN_PASSWORD)
 
 
-def create_tenant(client: TestClient, headers: dict, code: str, leader: str, password: str = "leader-pass", route: str = "escrow") -> dict:
+def create_tenant(client: TestClient, headers: dict, code: str, leader: str, password: str = "leader-pass1", route: str = "escrow") -> dict:
     r = client.post(
         "/api/v1/tenants",
         json={
@@ -110,7 +110,7 @@ def create_tenant(client: TestClient, headers: dict, code: str, leader: str, pas
 
 
 def create_member(client: TestClient, headers: dict, username: str, parent_node_id: int | None = None) -> dict:
-    body = {"username": username, "password": "member-pass"}
+    body = {"username": username, "password": "member-pass1"}
     if parent_node_id is not None:
         body["parent_node_id"] = parent_node_id
     r = client.post("/api/v1/members", json=body, headers=headers)

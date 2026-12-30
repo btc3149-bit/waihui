@@ -10,12 +10,13 @@
       <div class="stat"><div class="label">业绩费池</div><div class="value">{{ fmt(s.pool_total) }}</div></div>
       <div class="stat"><div class="label">级差合计</div><div class="value">{{ fmt(s.grade_total) }}</div></div>
       <div class="stat"><div class="label">匹配合计</div><div class="value">{{ fmt(s.matching_total) }}</div></div>
+      <div class="stat"><div class="label">领导奖池</div><div class="value">{{ fmt(s.leadership_total) }}</div></div>
       <div class="stat"><div class="label">回冲/调整</div><div class="value">{{ fmt(s.adjustment_total) }}</div></div>
       <div class="stat"><div class="label">本期应付</div><div class="value">{{ fmt(s.payable_total) }}</div></div>
       <div class="stat"><div class="label">残差（归租户）</div><div class="value">{{ fmt(s.residual_total) }}</div></div>
     </div>
 
-    <el-empty v-if="!loaded" description="输入周期后点查询；没有结算数据时先到「结算接入」导入并计算" />
+    <el-empty v-if="!loaded && !loading" description="输入周期后点查询；没有结算数据时先到「结算接入」导入并计算" />
 
     <template v-if="cfg">
       <h4>当前生效计酬参数</h4>

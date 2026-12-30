@@ -48,8 +48,8 @@ def test_cross_tenant_scan_account_then_dismiss(client):
     admin = admin_headers(client)
     t1 = create_tenant(client, admin, "team-s1", "leader_s1")
     create_tenant(client, admin, "team-s2", "leader_s2")
-    h1 = login(client, "leader_s1", "leader-pass")
-    h2 = login(client, "leader_s2", "leader-pass")
+    h1 = login(client, "leader_s1", "leader-pass1")
+    h2 = login(client, "leader_s2", "leader-pass1")
     a1 = create_member(client, h1, "s1_a")["node_id"]
     a2 = create_member(client, h2, "s2_a")["node_id"]
 
@@ -90,8 +90,8 @@ def test_forfeit_freezes_period_and_blocks_recompute(client):
     admin = admin_headers(client)
     t1 = create_tenant(client, admin, "team-f1", "leader_f1")
     create_tenant(client, admin, "team-f2", "leader_f2")
-    h1 = login(client, "leader_f1", "leader-pass")
-    h2 = login(client, "leader_f2", "leader-pass")
+    h1 = login(client, "leader_f1", "leader-pass1")
+    h2 = login(client, "leader_f2", "leader-pass1")
     f2 = create_member(client, h2, "f2_a")["node_id"]
     create_member(client, h1, "f1_a", t1["leader_node_id"])
 
@@ -149,8 +149,8 @@ def test_forfeit_refuses_paid_period(client):
     admin = admin_headers(client)
     t1 = create_tenant(client, admin, "team-p1", "leader_p1")
     create_tenant(client, admin, "team-p2", "leader_p2")
-    h1 = login(client, "leader_p1", "leader-pass")
-    h2 = login(client, "leader_p2", "leader-pass")
+    h1 = login(client, "leader_p1", "leader-pass1")
+    h2 = login(client, "leader_p2", "leader-pass1")
     p2 = create_member(client, h2, "p2_a")["node_id"]
     create_member(client, h1, "p1_a", t1["leader_node_id"])
     _import_and_compute(client, h1, "BrokerP", "P-1", "p1_a")
@@ -178,8 +178,8 @@ def test_monthly_close_auto_compute_and_reports(client):
     create_tenant(client, admin, "team-c1", "leader_c1")
     create_tenant(client, admin, "team-c2", "leader_c2")
     create_tenant(client, admin, "team-c3", "leader_c3")
-    h1 = login(client, "leader_c1", "leader-pass")
-    h3 = login(client, "leader_c3", "leader-pass")
+    h1 = login(client, "leader_c1", "leader-pass1")
+    h3 = login(client, "leader_c3", "leader-pass1")
     create_member(client, h1, "c1_a")
     create_member(client, h3, "c3_a")
 
@@ -245,7 +245,7 @@ def test_monthly_close_auto_compute_and_reports(client):
 def test_dynamic_compression_skips_inactive_node(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-dc", "leader_dc")
-    h = login(client, "leader_dc", "leader-pass")
+    h = login(client, "leader_dc", "leader-pass1")
     d1 = create_member(client, h, "dc_1", t["leader_node_id"])["node_id"]
     create_member(client, h, "dc_2", d1)
     r = client.post(
@@ -286,7 +286,7 @@ def test_dynamic_compression_skips_inactive_node(client):
 def test_connector_push_auto_computes(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-cc", "leader_cc")
-    h = login(client, "leader_cc", "leader-pass")
+    h = login(client, "leader_cc", "leader-pass1")
     node = create_member(client, h, "cc_1")["node_id"]
     r = client.post(
         "/api/v1/accounts",

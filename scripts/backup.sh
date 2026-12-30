@@ -21,16 +21,20 @@ PG_DB="${PG_DB:-forex}"
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$BACKUP_DIR/forex-$STAMP.dump.enc"
+TMP="$OUT.part"
+# 中途失败（pg_dump 报错 / 口令不对 / 磁盘满）时不留半截文件：先写 .part，自检通过再改名为正式文件名
+trap 'rm -f "$TMP"' EXIT
 
 docker exec "$PG_CONTAINER" pg_dump -U "$PG_USER" -d "$PG_DB" -Fc \
-  | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "$OUT"
+  | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_PASSPHRASE -out "$TMP"
 
 # 自检：能解密出 pg_dump 魔数（PGDMP）才算成功
-if [ "$(openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$OUT" 2>/dev/null | head -c 5)" != "PGDMP" ]; then
-  echo "[backup] 自检失败：解密结果不是 pg_dump 格式，删除 $OUT" >&2
-  rm -f "$OUT"
+if [ "$(openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$TMP" 2>/dev/null | head -c 5)" != "PGDMP" ]; then
+  echo "[backup] 自检失败：解密结果不是 pg_dump 格式，删除临时文件 $TMP" >&2
   exit 1
 fi
+mv "$TMP" "$OUT"
+trap - EXIT
 echo "[backup] 完成：${OUT}（$(du -h "${OUT}" | cut -f1)）"
 
 # 可选：上传到 Cloudflare R2（rclone）。R2_REMOTE 形如 r2:updusk-backups/forex；未设置或没装 rclone 则跳过。

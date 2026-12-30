@@ -61,10 +61,11 @@ python -m wallet_signer sign  --config signer.toml --batch-id 3 --wait 0        
 接口接上去，跑「后端建批次 → intents → 本机签名 → 广播 → 上报 → 回执」，并核验回执 status=1、收款人到账、
 热钱包扣减与 gas 变化；另附超额转账在真实 EVM 里 revert 的负例。
 
-```bash
-uv venv /Volumes/ExtSSD/tools/evm-test-venv --python 3.12
-uv pip install --python /Volumes/ExtSSD/tools/evm-test-venv/bin/python eth-tester py-evm
-/Volumes/ExtSSD/tools/evm-test-venv/bin/python wallet_signer/tools/e2e_local_evm.py
+```powershell
+# Windows（PowerShell）
+py -3.12 -m venv .venv-evm
+.\.venv-evm\Scripts\python -m pip install eth-tester py-evm
+.\.venv-evm\Scripts\python wallet_signer\tools\e2e_local_evm.py
 ```
 
 脚本用 `PAYOUT_EVM_CHAINS` 环境变量把后端 BEP20 指向部署出的测试代币（见 backend `app/payouts/chains.py`），

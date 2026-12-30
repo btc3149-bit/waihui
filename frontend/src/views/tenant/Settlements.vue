@@ -189,6 +189,10 @@ async function submitCsv() {
 }
 
 async function compute() {
+  if (!period.value) {
+    ElMessage.warning('请填写周期 YYYY-MM')
+    return
+  }
   computing.value = true
   try {
     result.value = (await api.post('/settlements/compute', { period: period.value })).data

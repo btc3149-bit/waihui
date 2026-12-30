@@ -239,8 +239,8 @@ def reconcile_platform_settlement(
     row.reconciled_at = utcnow()
     row.reconcile_note = body.note
     matched = diff == 0
-    if matched:
-        row.status = "reconciled"
+    # 差额 0 → reconciled；有差额 → 回到 pending 待查（已对账后券商更正上报数也要回退，不能停在 reconciled）
+    row.status = "reconciled" if matched else "pending"
     audit(
         db,
         row.tenant_id,
@@ -487,20 +487,14 @@ def resolve_flag(
             it.status = "cancelled"
             affected_batches.add(it.batch_id)
     db.flush()
+    # 延迟导入：payouts 路由与 platform 路由互不导入，避免循环依赖
+    from .payouts import _maybe_finish_batch
+
     for batch_id in affected_batches:
         batch = db.get(PayoutBatch, batch_id)
-        if batch is None or batch.status != "draft":
-            continue
-        remaining = db.scalar(
-            select(func.count())
-            .select_from(PayoutItem)
-            .where(
-                PayoutItem.batch_id == batch.id,
-                PayoutItem.status.in_(["pending", "failed", "paid"]),
-            )
-        )
-        if not remaining:
-            batch.status = "cancelled"
+        if batch is not None:
+            # 明细被作废后：没有待打款/失败明细了 → 有已打款则 executed，否则 cancelled（不能卡在 draft）
+            _maybe_finish_batch(db, batch, admin)
     summary = db.scalar(
         select(PeriodSummary).where(PeriodSummary.tenant_id == flag.tenant_id, PeriodSummary.period == body.period)
     )

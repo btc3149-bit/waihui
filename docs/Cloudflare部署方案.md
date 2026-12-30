@@ -11,6 +11,7 @@
 - 目标（本方案）：把前端静态、DNS/TLS/CDN、公网入口、限流这些「边缘活」全部交给 Cloudflare Free 套餐；
   VPS 只跑数据与逻辑（Postgres + uvicorn），配置要求降到 **1C2G 起步**、可以没有公网 IP（NAT VPS 即可），从而少花钱。
 - 硬要求：**整个项目的性能不能降低**（见 §4 逐项分析）。
+- **当前状态（2026-12-30）**：已按本方案上线 `https://updusk.com`；origin 暂为本机 Windows（登录自启任务 `ForexDockerPg` → `ForexLocalServer` → `ForexCloudflared`），VPS 到位后按 §7 用 `docker compose` 接管，Cloudflare 侧无需改动。
 
 ## 2. 架构
 

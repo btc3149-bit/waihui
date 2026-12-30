@@ -69,7 +69,7 @@
     <el-dialog v-model="forfeitDlg" title="没收佣金（归平台）" width="460px">
       <p>
         节点 #{{ forfeitRow && forfeitRow.member_node_id }}（{{ forfeitRow && forfeitRow.username }}）<br />
-        旗标 {{ forfeitRow && forfeitRow.kind }}：{{ forfeitRow && forfeitRow.detail }}
+        旗标 {{ forfeitRow ? (KIND_LABEL[forfeitRow.kind] || forfeitRow.kind) : '' }}：{{ forfeitRow && forfeitRow.detail }}
       </p>
       <el-input v-model="forfeitPeriod" placeholder="周期 YYYY-MM（没收该周期未打款佣金）" />
       <template #footer>
@@ -129,6 +129,8 @@ async function scan() {
   try {
     const d = (await api.post('/platform/risk/scan')).data
     apply(d)
+    // 扫描可能新增同源命中，聚类表一起刷新
+    clusters.value = (await api.get('/platform/risk/clusters')).data.clusters || []
     ElMessage.success(d.created ? `扫描完成，新增 ${d.created} 条旗标` : '扫描完成，无新增旗标')
   } catch (e) {
     ElMessage.error(errMsg(e))

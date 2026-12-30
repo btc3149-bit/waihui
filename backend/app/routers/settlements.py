@@ -172,7 +172,8 @@ def import_csv(
 ):
     """CSV 列：record_type(默认 item),investor_account,member_username,net_profit,performance_fee,
     hwm_flag,adjustment_type,adjustment_amount,related_period,note"""
-    reader = csv.DictReader(io.StringIO(body.csv.strip()))
+    # Excel 导出的 UTF-8 CSV 首部带 BOM（\ufeff），不剥掉会让首列表头变成 "\ufeffinvestor_account" 导致解析失败
+    reader = csv.DictReader(io.StringIO(body.csv.lstrip("\ufeff").strip()))
     items: list[SettlementItemIn] = []
     adjustments: list[AdjustmentIn] = []
     for i, row in enumerate(reader, start=2):

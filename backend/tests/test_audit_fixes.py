@@ -60,7 +60,7 @@ def _chain(client, code):
     """租户 leader(root) -> a -> b，关闭活跃门控使 L1/L2 都发：fee 1000 on b => a=180, root=168。"""
     admin = admin_headers(client)
     t = create_tenant(client, admin, code, f"leader_{code}")
-    h = login(client, f"leader_{code}", "leader-pass")
+    h = login(client, f"leader_{code}", "leader-pass1")
     a = create_member(client, h, f"{code}_a", t["leader_node_id"])["node_id"]
     b = create_member(client, h, f"{code}_b", a)["node_id"]
     r = client.put(
@@ -157,7 +157,7 @@ def test_cancel_rejects_partially_paid_batch(client):
 def test_failed_item_holds_quota_and_blocks_duplicate_batch(client, fake_binance):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "f2", "leader_f2")
-    h = login(client, "leader_f2", "leader-pass")
+    h = login(client, "leader_f2", "leader-pass1")
     create_member(client, h, "f2_m1")
     _import_and_compute(client, h, PERIOD, "f2_m1")  # root L1 18% = 180
 
@@ -203,7 +203,7 @@ def test_failed_item_holds_quota_and_blocks_duplicate_batch(client, fake_binance
 def test_cancelled_failed_batch_releases_quota_and_cannot_retry(client, fake_binance):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "f2b", "leader_f2b")
-    h = login(client, "leader_f2b", "leader-pass")
+    h = login(client, "leader_f2b", "leader-pass1")
     create_member(client, h, "f2b_m1")
     _import_and_compute(client, h, PERIOD, "f2b_m1")
     client.put(f"/api/v1/payouts/address/{t['leader_node_id']}", json={"address": "T95CvojQN7X6ePHzcw9xvZH8n7BtY3Dakj", "chain": "TRC20"}, headers=h)
@@ -301,7 +301,7 @@ def test_recompute_with_negative_adjustment_is_idempotent(client):
 def test_platform_rule_template_applies_to_tenant_compute(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "f4", "leader_f4")
-    h = login(client, "leader_f4", "leader-pass")
+    h = login(client, "leader_f4", "leader-pass1")
     create_member(client, h, "f4_m1")
 
     # 超管把平台默认模板 L1 改成 15%（区别于代码内 DEFAULT_CONFIG 的 18%）

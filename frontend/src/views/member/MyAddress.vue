@@ -13,6 +13,7 @@
       <el-select v-model="chain" style="width: 120px">
         <el-option label="TRC20" value="TRC20" />
         <el-option label="ERC20" value="ERC20" />
+        <el-option label="BEP20" value="BEP20" />
       </el-select>
       <el-button type="primary" :loading="saving" @click="save">保存地址</el-button>
     </div>

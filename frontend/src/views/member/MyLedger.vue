@@ -10,6 +10,7 @@
       <el-table-column prop="period" label="周期" width="100" />
       <el-table-column label="级差"><template #default="{ row }">{{ fmt(row.grade_total) }}</template></el-table-column>
       <el-table-column label="匹配"><template #default="{ row }">{{ fmt(row.matching_total) }}</template></el-table-column>
+      <el-table-column label="领导奖池"><template #default="{ row }">{{ fmt(row.leadership_total) }}</template></el-table-column>
       <el-table-column label="调整"><template #default="{ row }">{{ fmt(row.adjustment_total) }}</template></el-table-column>
       <el-table-column label="冲抵"><template #default="{ row }">{{ fmt(row.offset_total) }}</template></el-table-column>
       <el-table-column label="应付"><template #default="{ row }">{{ fmt(row.payable) }}</template></el-table-column>
@@ -18,11 +19,15 @@
     <h4 style="margin-top: 16px">我的佣金明细</h4>
     <el-table :data="entries" v-loading="loading" stripe size="small">
       <el-table-column prop="period" label="周期" width="100" />
-      <el-table-column prop="kind" label="类型" width="100" />
+      <el-table-column label="类型" width="100">
+        <template #default="{ row }">{{ kindLabel(row.kind) }}</template>
+      </el-table-column>
       <el-table-column prop="broker" label="券商" width="110" />
       <el-table-column prop="generation" label="代数" width="70" />
       <el-table-column label="金额"><template #default="{ row }">{{ fmt(row.amount) }}</template></el-table-column>
-      <el-table-column prop="status" label="状态" width="90" />
+      <el-table-column label="状态" width="90">
+        <template #default="{ row }">{{ statusLabel(row.status) }}</template>
+      </el-table-column>
     </el-table>
   </el-card>
 </template>
@@ -37,6 +42,13 @@ const period = ref('')
 const statements = ref([])
 const entries = ref([])
 const loading = ref(false)
+
+function kindLabel(k) {
+  return { grade: '级差', matching: '匹配奖', leadership: '领导奖池', adjustment: '调整' }[k] || k
+}
+function statusLabel(s) {
+  return { payable: '待打款', paid: '已打款', forfeited: '已没收', applied: '已冲抵' }[s] || s
+}
 
 async function load() {
   loading.value = true

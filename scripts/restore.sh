@@ -20,6 +20,12 @@ if [ ! -f "$FILE" ]; then
   exit 1
 fi
 
+# 先验口令与文件格式：解出 pg_dump 魔数（PGDMP）才动数据库，避免口令错/文件损坏时把库清了一半
+if [ "$(openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$FILE" 2>/dev/null | head -c 5)" != "PGDMP" ]; then
+  echo "[restore] 解密失败或文件不是 pg_dump 格式（口令不对 / 文件损坏），未做任何恢复" >&2
+  exit 1
+fi
+
 echo "[restore] 解密并恢复到 $PG_CONTAINER/$PG_DB ..."
 openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$FILE" \
   | docker exec -i "$PG_CONTAINER" pg_restore -U "$PG_USER" -d "$PG_DB" --clean --if-exists --no-owner

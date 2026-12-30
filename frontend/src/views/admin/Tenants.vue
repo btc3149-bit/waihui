@@ -123,7 +123,7 @@
         <el-form-item label="团队名称"><el-input v-model="form.name" /></el-form-item>
         <el-form-item label="租户编码"><el-input v-model="form.code" placeholder="小写字母/数字，如 team-a" /></el-form-item>
         <el-form-item label="团队长账号"><el-input v-model="form.leader_username" /></el-form-item>
-        <el-form-item label="团队长密码"><el-input v-model="form.leader_password" show-password /></el-form-item>
+        <el-form-item label="团队长密码"><el-input v-model="form.leader_password" show-password placeholder="至少 8 位，含字母与数字" /></el-form-item>
         <el-form-item label="结算路线">
           <el-select v-model="form.platform_route" style="width: 100%">
             <el-option label="平台代收代付（escrow）" value="escrow" />
@@ -186,6 +186,11 @@ function openCreate() {
 async function submit() {
   if (!form.name || !form.code || !form.leader_username || !form.leader_password) {
     ElMessage.warning('请填写完整')
+    return
+  }
+  const pwErr = passwordError(form.leader_password)
+  if (pwErr) {
+    ElMessage.warning(pwErr)
     return
   }
   saving.value = true

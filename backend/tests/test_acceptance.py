@@ -14,8 +14,8 @@ def test_full_mvp_loop(client):
     admin = admin_headers(client)
     ta = create_tenant(client, admin, "team-a", "leader_a")
     tb = create_tenant(client, admin, "team-b", "leader_b")
-    ha = login(client, "leader_a", "leader-pass")
-    hb = login(client, "leader_b", "leader-pass")
+    ha = login(client, "leader_a", "leader-pass1")
+    hb = login(client, "leader_b", "leader-pass1")
 
     # ---------- 租户 A：leader_a(根) -> p1 -> p2 -> p3 -> p4 ----------
     nodes = {}
@@ -62,7 +62,7 @@ def test_full_mvp_loop(client):
     assert sorted(e["kind"] for e in entries) == ["grade", "matching"]
 
     # 推广员 p3 只能看自己的账单
-    hp3 = login(client, "p3", "member-pass")
+    hp3 = login(client, "p3", "member-pass1")
     own = client.get(f"/api/v1/ledger/statements?period={PERIOD}", headers=hp3).json()
     assert [x["username"] for x in own] == ["p3"]
 
@@ -154,7 +154,7 @@ def test_full_mvp_loop(client):
 def test_multi_broker_merge_and_clawback(client):
     admin = admin_headers(client)
     ta = create_tenant(client, admin, "team-m", "leader_m")
-    h = login(client, "leader_m", "leader-pass")
+    h = login(client, "leader_m", "leader-pass1")
     p1 = create_member(client, h, "m1", ta["leader_node_id"])["node_id"]
     create_member(client, h, "m2", p1)
 
@@ -245,7 +245,7 @@ def test_multi_broker_merge_and_clawback(client):
 def test_csv_import_and_tenant_rule_override(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-csv", "leader_csv")
-    h = login(client, "leader_csv", "leader-pass")
+    h = login(client, "leader_csv", "leader-pass1")
     create_member(client, h, "c1")
 
     csv_text = (
@@ -277,8 +277,8 @@ def test_address_cooldown_and_same_source_flag(client):
     admin = admin_headers(client)
     create_tenant(client, admin, "team-x", "leader_x")
     create_tenant(client, admin, "team-y", "leader_y")
-    hx = login(client, "leader_x", "leader-pass")
-    hy = login(client, "leader_y", "leader-pass")
+    hx = login(client, "leader_x", "leader-pass1")
+    hy = login(client, "leader_y", "leader-pass1")
     x1 = create_member(client, hx, "x1")["node_id"]
     y1 = create_member(client, hy, "y1")["node_id"]
 

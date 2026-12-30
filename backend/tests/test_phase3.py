@@ -40,7 +40,7 @@ def _import_and_compute(client, h, broker, account, username, fee="1000", net="5
 def _pamm_setup(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-pm", "leader_pm")
-    h = login(client, "leader_pm", "leader-pass")
+    h = login(client, "leader_pm", "leader-pass1")
     node = create_member(client, h, "pm_1")["node_id"]
     r = client.post(
         "/api/v1/accounts",
@@ -138,7 +138,7 @@ def _enable_tiers(client, tenant_id, h, silver="100", gold="100000", extra_silve
 def test_tier_silver_unlocks_extra_generation(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-tier", "leader_tier")
-    h = login(client, "leader_tier", "leader-pass")
+    h = login(client, "leader_tier", "leader-pass1")
     # 开晋级 + 关匹配奖，单独验证晋级解锁的额外代数
     r = client.put(
         f"/api/v1/tenants/{t['id']}/rules",
@@ -193,7 +193,7 @@ def test_tier_silver_unlocks_extra_generation(client):
 def test_gold_tier_leadership_pool(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-gold", "leader_gold")
-    h = login(client, "leader_gold", "leader-pass")
+    h = login(client, "leader_gold", "leader-pass1")
     _enable_tiers(client, t["id"], h, silver="50", gold="100", leadership="0.05")
     a = create_member(client, h, "gold_a")["node_id"]
 
@@ -221,7 +221,7 @@ def test_gold_tier_leadership_pool(client):
 def test_tier_disabled_by_default_no_leadership(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-notier", "leader_notier")
-    h = login(client, "leader_notier", "leader-pass")
+    h = login(client, "leader_notier", "leader-pass1")
     create_member(client, h, "notier_a")
     s = _import_and_compute(client, h, "BrokerN", "N-1", "notier_a")
     assert _d(s["leadership_total"]) == _d("0")
@@ -235,7 +235,7 @@ def test_tier_disabled_by_default_no_leadership(client):
 def test_tenant_quota_blocks_member_creation(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-q", "leader_q")
-    h = login(client, "leader_q", "leader-pass")
+    h = login(client, "leader_q", "leader-pass1")
     # 配额收紧：最多 1 个推广员
     r = client.patch(f"/api/v1/tenants/{t['id']}", json={"max_members": 1, "billing_plan": "pro"}, headers=admin)
     assert r.status_code == 200, r.text
@@ -244,7 +244,7 @@ def test_tenant_quota_blocks_member_creation(client):
     create_member(client, h, "q_1")
     r = client.post(
         "/api/v1/members",
-        json={"username": "q_2", "password": "member-pass"},
+        json={"username": "q_2", "password": "member-pass1"},
         headers=h,
     )
     assert r.status_code == 402

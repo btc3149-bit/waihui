@@ -64,7 +64,7 @@ def _prepare(client, chain="TRC20", address="TGNuupnsPg6byUQhRYSdFpQTXcURBUxZma"
     """建租户 -> 成员 m1 挂账户 -> 导入业绩费 1000 -> 计算 -> 给团队长根节点绑地址。"""
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-p", "leader_p")
-    h = login(client, "leader_p", "leader-pass")
+    h = login(client, "leader_p", "leader-pass1")
     create_member(client, h, "m1")
     r = client.post(
         "/api/v1/settlements/import",

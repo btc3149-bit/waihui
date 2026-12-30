@@ -9,7 +9,7 @@ PERIOD = "2026-11"
 def _setup(client):
     admin = admin_headers(client)
     t = create_tenant(client, admin, "team-c", "leader_c")
-    h = login(client, "leader_c", "leader-pass")
+    h = login(client, "leader_c", "leader-pass1")
     node = create_member(client, h, "c1")["node_id"]
     r = client.post(
         "/api/v1/accounts",
@@ -68,7 +68,7 @@ def test_connector_push_idempotent_then_compute(client):
 
     # 另一租户看不到
     create_tenant(client, admin, "team-d", "leader_d")
-    hd = login(client, "leader_d", "leader-pass")
+    hd = login(client, "leader_d", "leader-pass1")
     assert client.get(f"/api/v1/ledger/statements?period={PERIOD}", headers=hd).json() == []
 
 

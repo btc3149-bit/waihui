@@ -64,7 +64,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="登录账号"><el-input v-model="form.username" /></el-form-item>
-        <el-form-item label="登录密码"><el-input v-model="form.password" show-password /></el-form-item>
+        <el-form-item label="登录密码"><el-input v-model="form.password" show-password placeholder="至少 8 位，含字母与数字" /></el-form-item>
         <el-form-item label="显示名称"><el-input v-model="form.display_name" /></el-form-item>
       </el-form>
       <template #footer>
@@ -107,9 +107,14 @@ const resetForm = reactive({ new_password: '', confirm: '' })
 async function load() {
   loading.value = true
   try {
-    tree.value = (await api.get('/members/tree')).data
-    members.value = (await api.get('/members')).data
-    tierHistory.value = (await api.get(`/tenants/${auth.tenantId}/tier-history`)).data
+    const [treeRes, membersRes, tierRes] = await Promise.all([
+      api.get('/members/tree'),
+      api.get('/members'),
+      api.get(`/tenants/${auth.tenantId}/tier-history`),
+    ])
+    tree.value = treeRes.data
+    members.value = membersRes.data
+    tierHistory.value = tierRes.data
   } catch (e) {
     ElMessage.error(errMsg(e))
   } finally {
@@ -125,6 +130,11 @@ function openCreate() {
 async function submit() {
   if (!form.parent_node_id || !form.username || !form.password) {
     ElMessage.warning('请填写完整')
+    return
+  }
+  const pwErr = passwordError(form.password)
+  if (pwErr) {
+    ElMessage.warning(pwErr)
     return
   }
   saving.value = true

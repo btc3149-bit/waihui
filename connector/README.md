@@ -80,7 +80,13 @@ powershell -ExecutionPolicy Bypass -File windows\register_task.ps1 -ConnectorDir
 > 与本机时区可能相差数小时，月初/月末边界附近的入账可能落入相邻周期的查询窗口；
 > 若对账出现跨月差异，请核对券商服务器时区偏移。
 
-## 本机（macOS）联调
+## 真实在线联调（2026-12-30，Windows 实机）
+
+- 账号：Exness 试玩（`Exness-MT5Trial5`）；`MetaTrader5` 5.0.6231；`terminal_path` 指向已登录的 MT5 终端。
+- 链路：`read_master_deals` 实读 `history_deals_get`（1 条余额类入账）→ `build_settlement` 解析 → `push` 推送主系统（结算单入库）→ 重复推送幂等跳过；未挂载账户整单 400 拒绝。
+- 说明：试玩账号只有开户赠金入账（注释 `D-trial-USD-…`），默认 `comment_regex` 不匹配属预期；真实 PAMM 业绩费注释才入账。
+
+## 本机联调（不连 MT5）
 
 解析器和推送客户端不依赖 MT5，可直接测：
 

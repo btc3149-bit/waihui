@@ -35,7 +35,7 @@
         <el-option label="ERC20" value="ERC20" />
         <el-option label="BEP20" value="BEP20" />
       </el-select>
-      <el-button type="primary" @click="saveAddress">保存地址</el-button>
+      <el-button type="primary" :loading="savingAddr" @click="saveAddress">保存地址</el-button>
     </div>
 
     <el-collapse style="margin-top: 16px">
@@ -101,7 +101,9 @@
         <el-table-column prop="address" label="收款地址" min-width="240" />
         <el-table-column label="金额"><template #default="{ row }">{{ fmt(row.amount) }}</template></el-table-column>
         <el-table-column label="首笔试付" width="80"><template #default="{ row }">{{ row.is_first_payout ? '是' : '否' }}</template></el-table-column>
-        <el-table-column prop="status" label="状态" width="80" />
+        <el-table-column label="状态" width="80">
+          <template #default="{ row }">{{ itemStatusLabel(row.status) }}</template>
+        </el-table-column>
         <el-table-column label="交易哈希 / 单号" min-width="200">
           <template #default="{ row }">{{ row.tx_hash || row.external_id || '—' }}</template>
         </el-table-column>
@@ -185,6 +187,7 @@ const reporting = ref(false)
 const exCfg = ref({ configured: false })
 const exForm = reactive({ api_key: '', api_secret: '', network: 'TRC20', enabled: true })
 const savingEx = ref(false)
+const savingAddr = ref(false)
 
 const ANOMALY_LABEL = {
   payout_concentration: '打款集中',
@@ -197,6 +200,9 @@ function statusLabel(s) {
 }
 function channelLabel(c) {
   return { manual: '手动导出', exchange: '交易所提币', hot_wallet: '热钱包签名' }[c] || c
+}
+function itemStatusLabel(s) {
+  return { pending: '待打款', paid: '已打款', failed: '失败', cancelled: '已取消' }[s] || s
 }
 
 async function loadMembers() {
@@ -217,12 +223,15 @@ async function saveAddress() {
     ElMessage.warning('请填写地址')
     return
   }
+  savingAddr.value = true
   try {
     addr.value = (await api.put(`/payouts/address/${addrNode.value}`, { address: newAddr.value.trim(), chain: chain.value })).data
     newAddr.value = ''
     ElMessage.success('地址已保存')
   } catch (e) {
     ElMessage.error(errMsg(e))
+  } finally {
+    savingAddr.value = false
   }
 }
 
@@ -276,6 +285,10 @@ async function loadBatches() {
 }
 
 async function createBatch() {
+  if (!period.value) {
+    ElMessage.warning('请填写周期 YYYY-MM')
+    return
+  }
   creating.value = true
   try {
     const r = (await api.post('/payouts/batches', { period: period.value, channel: channel.value })).data
@@ -376,12 +389,17 @@ function openReport(it) {
 }
 
 async function submitReport() {
+  const tx = reportHash.value.trim()
+  if (!/^(0x)?[0-9a-fA-F]{64}$/.test(tx)) {
+    ElMessage.warning('请填写正确的交易哈希（0x + 64 位十六进制）')
+    return
+  }
   reporting.value = true
   try {
     const r = (
       await api.post(`/payouts/batches/${intentBatchId.value}/report`, {
         item_id: reportItem.value.item_id,
-        tx_hash: reportHash.value.trim(),
+        tx_hash: tx,
       })
     ).data
     ElMessage.success(r.duplicate ? '该笔已上报过（幂等）' : '已上报')

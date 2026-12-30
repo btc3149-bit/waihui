@@ -79,7 +79,7 @@ $env:ADMIN_USERNAME="admin"; $env:ADMIN_PASSWORD="你的超管密码"
 python -m app.seed            # 建表 + 创建平台超管
 python -m app.migrate_rls     # 建 forex_app 角色 + 19 张表 RLS 策略（共 20 条策略，可重复执行）
 
-python -m pytest -q           # 期望 96 passed
+python -m pytest -q           # 期望 103 passed
 ```
 
 > 如果 `FOREX_APP_PASSWORD` 设置了，`migrate_rls` 会用它设置 `forex_app` 的密码：
@@ -102,7 +102,7 @@ npm run dev      # http://127.0.0.1:5173 ，/api 自动代理到 8000
 npm run build    # 产出 dist/，后端（uvicorn）会直接托管：http://127.0.0.1:8000
 ```
 
-> macOS 原机器上 `frontend/node_modules` 是指到外置盘的软链（不入库）；Windows 上正常 `npm install` 即可。
+> 历史说明：早期 macOS 机器上 `frontend/node_modules` 是指到外置盘的软链（不入库）；Windows 上正常 `npm install` 即可。
 
 ## 6. 子项目测试
 

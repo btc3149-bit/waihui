@@ -35,7 +35,8 @@ async function submit() {
   }
   loading.value = true
   try {
-    const d = await doLogin(form.username, form.password)
+    const d = await doLogin(form.username.trim(), form.password)
+    form.password = ''
     router.push(homeFor(d.role))
   } catch (e) {
     ElMessage.error(errMsg(e))

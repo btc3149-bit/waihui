@@ -43,6 +43,10 @@ def create_tenant(body: TenantCreate, admin: User = Depends(require_super_admin)
         raise HTTPException(status_code=409, detail="租户编码已存在")
     if db.scalar(select(User).where(User.username == body.leader_username)):
         raise HTTPException(status_code=409, detail="团队长用户名已存在")
+    try:
+        validate_password_strength(body.leader_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     tenant = Tenant(name=body.name, code=body.code, platform_route=body.platform_route)
     db.add(tenant)
     db.flush()

@@ -11,6 +11,7 @@
       <el-table-column label="业绩费池"><template #default="{ row }">{{ fmt(row.pool_total) }}</template></el-table-column>
       <el-table-column label="级差"><template #default="{ row }">{{ fmt(row.grade_total) }}</template></el-table-column>
       <el-table-column label="匹配"><template #default="{ row }">{{ fmt(row.matching_total) }}</template></el-table-column>
+      <el-table-column label="领导奖池"><template #default="{ row }">{{ fmt(row.leadership_total) }}</template></el-table-column>
       <el-table-column label="冲抵"><template #default="{ row }">{{ fmt(row.offset_total) }}</template></el-table-column>
       <el-table-column label="应付合计"><template #default="{ row }">{{ fmt(row.payable_total) }}</template></el-table-column>
       <el-table-column label="残差（归租户）"><template #default="{ row }">{{ fmt(row.residual_total) }}</template></el-table-column>
@@ -22,6 +23,7 @@
       <el-table-column prop="username" label="成员" width="140" />
       <el-table-column label="级差"><template #default="{ row }">{{ fmt(row.grade_total) }}</template></el-table-column>
       <el-table-column label="匹配"><template #default="{ row }">{{ fmt(row.matching_total) }}</template></el-table-column>
+      <el-table-column label="领导奖池"><template #default="{ row }">{{ fmt(row.leadership_total) }}</template></el-table-column>
       <el-table-column label="调整"><template #default="{ row }">{{ fmt(row.adjustment_total) }}</template></el-table-column>
       <el-table-column label="冲抵"><template #default="{ row }">{{ fmt(row.offset_total) }}</template></el-table-column>
       <el-table-column label="应付"><template #default="{ row }">{{ fmt(row.payable) }}</template></el-table-column>

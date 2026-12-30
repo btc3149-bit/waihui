@@ -33,6 +33,8 @@ services:
       FOREX_APP_PASSWORD: ${FOREX_APP_PASSWORD:?请在 .env 中设置 FOREX_APP_PASSWORD}
       JWT_SECRET: ${JWT_SECRET:?请在 .env 中设置 JWT_SECRET}
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-24}
+      # 非 dev 环境缺 JWT_SECRET 时启动失败（config.py 按 APP_ENV 判断）；容器里默认 production
+      APP_ENV: ${APP_ENV:-production}
       ADDRESS_COOLDOWN_HOURS: ${ADDRESS_COOLDOWN_HOURS:-48}
       FIRST_PAYOUT_CAP: ${FIRST_PAYOUT_CAP:-10}
       # 交易所 API Key/Secret 加密密钥（Fernet）；丢失后库里的交易所凭证无法解密

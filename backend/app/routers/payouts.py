@@ -201,6 +201,23 @@ def _mark_batch_executed(db: Session, batch: PayoutBatch, user: User, tx_ref: st
     _finalize_paid_entries(db, batch)
 
 
+def _maybe_finish_batch(db: Session, batch: PayoutBatch, user: User) -> None:
+    """草稿批次里已没有待打款/失败明细时收口：有已打款明细 → executed，否则 → cancelled。
+
+    热钱包逐笔上报、平台没收作废明细后都走这里：例如没收把最后一笔 pending 明细作废、
+    剩下的全是已打款明细时，批次必须收口为 executed，否则会永远卡在 draft 挡住该周期新建批次。
+    """
+    if batch.status != "draft":
+        return
+    items = db.scalars(select(PayoutItem).where(PayoutItem.batch_id == batch.id)).all()
+    if any(it.status in ("pending", "failed") for it in items):
+        return
+    if any(it.status == "paid" for it in items):
+        _mark_batch_executed(db, batch, user, None)
+    else:
+        batch.status = "cancelled"
+
+
 @router.get("/address/{node_id}")
 def get_address(
     node_id: int,
@@ -602,9 +619,7 @@ def report_item(
     it.tx_hash = body.tx_hash
     it.error = None
     db.flush()
-    all_items = db.scalars(select(PayoutItem).where(PayoutItem.batch_id == batch.id)).all()
-    if all(x.status == "paid" for x in all_items):
-        _mark_batch_executed(db, batch, user, None)
+    _maybe_finish_batch(db, batch, user)
     audit(db, user.tenant_id, user.id, "payout.item.report", f"batch={batch.id} item={it.id} tx={body.tx_hash}")
     db.commit()
     return {"item_id": it.id, "status": it.status, "batch_status": batch.status}
@@ -747,10 +762,20 @@ def cancel_batch(
             status_code=400,
             detail="批次中已有成功打款的明细，不能取消（已付金额不会被释放，请继续完成剩余明细）",
         )
-    batch.status = "cancelled"
+    # 条件更新抢占草稿批次：并发 execute/report 已把批次推进时，第二次取消得到 rowcount=0 被拒，
+    # 避免用无条件 UPDATE 把已执行的批次/明细改回 cancelled（丢失更新）
+    claimed = db.execute(
+        update(PayoutBatch)
+        .where(PayoutBatch.id == batch.id, PayoutBatch.status == "draft")
+        .values(status="cancelled")
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if not claimed:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="批次正在执行或已结束，不能取消")
     for it in items:
         if it.status in ("pending", "failed"):
             it.status = "cancelled"
     audit(db, user.tenant_id, user.id, "payout.batch.cancel", f"batch={batch.id}")
     db.commit()
-    return {"id": batch.id, "status": batch.status}
+    return {"id": batch.id, "status": "cancelled"}

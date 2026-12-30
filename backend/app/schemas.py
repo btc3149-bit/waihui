@@ -132,8 +132,8 @@ class SettlementImportIn(BaseModel):
 
 class CsvImportIn(BaseModel):
     period: str
-    broker: str
-    master_account: str = ""
+    broker: str = Field(min_length=1, max_length=64)
+    master_account: str = Field(default="", max_length=64)
     csv: str
 
     @field_validator("period")
@@ -158,7 +158,7 @@ class PayoutAddressIn(BaseModel):
 
 class BatchCreateIn(BaseModel):
     period: str
-    broker: str | None = None
+    broker: str | None = Field(default=None, max_length=64)
     channel: Literal["manual", "exchange", "hot_wallet"] = "manual"
 
     @field_validator("period")
@@ -181,7 +181,7 @@ class PayoutReportIn(BaseModel):
 
 
 class ExecuteIn(BaseModel):
-    tx_ref: str | None = None
+    tx_ref: str | None = Field(default=None, max_length=128)
 
 
 class PlatformSettlementIn(BaseModel):

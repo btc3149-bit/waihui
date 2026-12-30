@@ -20,7 +20,7 @@
     <el-dialog v-model="dlg" title="发展直推（注册在我的节点下）" width="420px">
       <el-form :model="form" label-width="90px">
         <el-form-item label="登录账号"><el-input v-model="form.username" /></el-form-item>
-        <el-form-item label="登录密码"><el-input v-model="form.password" show-password /></el-form-item>
+        <el-form-item label="登录密码"><el-input v-model="form.password" show-password placeholder="至少 8 位，含字母与数字" /></el-form-item>
         <el-form-item label="显示名称"><el-input v-model="form.display_name" /></el-form-item>
       </el-form>
       <template #footer>
@@ -35,6 +35,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../../api'
+import { passwordError } from '../../password'
 
 const tree = ref([])
 const loading = ref(false)
@@ -61,6 +62,11 @@ function openCreate() {
 async function submit() {
   if (!form.username || !form.password) {
     ElMessage.warning('请填写账号和密码')
+    return
+  }
+  const pwErr = passwordError(form.password)
+  if (pwErr) {
+    ElMessage.warning(pwErr)
     return
   }
   saving.value = true
