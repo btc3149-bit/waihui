@@ -18,7 +18,7 @@ api.interceptors.request.use((cfg) => {
 api.interceptors.response.use(
   (r) => r,
   (err) => {
-    if (err.response && err.response.status === 401) {
+    if (err.response && err.response.status === 401 && !(err.config && err.config.skipAuthRedirect)) {
       localStorage.removeItem('fx_auth')
       if (!location.pathname.startsWith('/login')) location.href = '/login'
     }

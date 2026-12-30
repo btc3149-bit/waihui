@@ -147,7 +147,7 @@ python -m wallet_signer sign  --config signer.toml --batch-id 3      # 签名 �
   - **BSC 测试网节点**：真实测试网节点接受签名器签出的原始交易格式与签名，仅因测试钱包余额为 0 被拒（`insufficient funds`）。
   - **Sepolia 真实网络实际转账（2026-12-28）**：测试钱包（50 LINK + 0.0999 ETH gas）→ `PAYOUT_EVM_CHAINS` 指向 Sepolia（chainId 11155111，代币 LINK，18 位小数）→ 批次 #1（首笔 10）→ `wallet_signer sign` → `tx=0x6acfdcda…e25d`，回执 `status=1`、block 12427500、gasUsed 140,878，热钱包 LINK 50→40、收款地址 0→10、ETH 扣 gas。
     过程中发现并修复一个真实链上 bug：Sepolia 的 `eth_gasPrice` 只比 baseFee 高 2 wei，区块一满 baseFee 就涨，legacy 交易被节点接受后丢弃 → 签名器改为 `gasPrice = max(1.5×eth_gasPrice, 2×baseFee)`，且**广播后等回执 status=1 才上报**（`--wait`，默认 180 秒；未打包/执行失败都不上报，可重跑）。
-  - 仍未验证：BSC 测试网水龙头需 hCaptcha 未领到 tBNB；Binance API 从本机不可达（`api.binance.com` 连接超时），交易所通道未对真实交易所验证。
+  - 仍未验证：BSC 测试网水龙头需 hCaptcha 未领到 tBNB；**Binance API 经本机出口全部返回 HTTP 451 地域受限**（直连超时、经本机 10808 代理对 api.binance.com / api1~4 / testnet.binance.vision 均被拒），且本机库没有 API Key，交易所通道未对真实交易所验证。
 - `PAYOUT_EVM_CHAINS`（可选，后端环境变量）：覆盖各 EVM 链的 `chain_id / usdt / decimals`，用于测试网或本地 EVM 联调，例：`PAYOUT_EVM_CHAINS='{"BEP20":{"chain_id":97,"usdt":"0x...","decimals":18}}'`；不设则为主网默认（ERC20:1 / BEP20:56）。
 
 ## MT5 只读 connector（Windows VPS 推模式）
@@ -263,7 +263,7 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 - PAMM API connector 是推送端点（`POST /api/v1/pamm/settlements`），尚未对接具体券商的 PAMM API（券商 PAMM 就绪后按其字段映射推入即可，复用同一套 schema）；晋级机制与计费配额默认关闭 / 仅留位（`tier_enabled=false`、`billing_plan` 仅记录与配额校验，不做实际扣费）。
 - MT5 connector 的读取层（`mt5_reader.py`）已有 mock 单测（5 项）、`windows/register_task.ps1` 计划任务脚本已在 Windows 实机实测注册与卸载；真实在线联调已通过（2026-12-30，Exness-MT5Trial5 试玩账号 278173350）：`read_master_deals` 实读 `history_deals_get`（1 条余额类入账，`D-trial-USD-…` 演示入账 10000）→ 解析 → `push` 推送本机主系统（结算单 #4、明细 1 条、周期汇总 `pool_total=10000`）→ 重复推送幂等跳过；默认 `comment_regex` 不匹配该演示入账属预期（真实 PAMM 业绩费注释为 performance/profit fee/pamm/业绩费，按券商注释格式调 `comment_regex` / `investor_login_regex` 即可）。
 - 租户隔离双保险：应用层每条查询带 `tenant_id` 过滤 + PostgreSQL RLS 行级安全（19 张表启用 RLS、共 20 条策略含 `rule_configs_platform_template_read`，`forex_app` 角色受 RLS 策略约束，即使应用代码漏了 WHERE，数据库层也会拦截跨租户访问）；`cd backend && python -m app.migrate_rls` 启用；测试里全部在 RLS 生效下运行（此前默认只有 `test_rls.py` 生效，已修）。跨租户检测（同地址识别、用户名查重）显式走超管会话。
-- 交易所通道目前只对接了 Binance（`EXCHANGE_BASE_URL` 可改指向测试网/网关），Binance 从本机不可达，**尚未对真实交易所验证**；`wallet_signer` 的 EVM 签名已在假 RPC、本地真实 EVM（eth-tester/py-evm）与 **Sepolia 真实网络**验证，Sepolia 上完成过一笔真实 LINK 转账（`0x6acfdcda…e25d`，回执 status=1）。
+- 交易所通道目前只对接了 Binance（`EXCHANGE_BASE_URL` 可改指向测试网/网关），**Binance 经本机出口被地域限制（HTTP 451）且本机无 API Key，尚未对真实交易所验证**（2026-12-29 实测）；`wallet_signer` 的 EVM 签名已在假 RPC、本地真实 EVM（eth-tester/py-evm）与 **Sepolia 真实网络**验证，Sepolia 上完成过一笔真实 LINK 转账（`0x6acfdcda…e25d`，回执 status=1）。
 - 部署前务必设置 `PAYOUT_ENC_KEY`（Fernet 密钥，生成：`python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"`）；它丢失后库里的交易所凭证无法解密，只能重新配置。
 - 部署产物已在本地验证：`scripts/backup.sh`（备份自检 PGDMP、108KB 含全部表）→ 删表破坏 → `scripts/restore.sh` 恢复后 21 张表、20 条 RLS 策略、admin 均回来；`docker compose up --build` 部署演练已走通（192.7s 构建，seed → migrate_rls → uvicorn、`/health`、前端、最小闭环、RLS 直连、备份恢复均通过），`migrate_rls` 重复执行幂等（exit 0，20 条策略）。
 - 登录防爆破计数是进程内内存计数（单 worker 够用；多 worker 时各自计数，重启清零）。

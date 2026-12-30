@@ -37,6 +37,7 @@
           <el-button size="small" @click="issueCred(row)">签发 API 凭证</el-button>
           <el-button size="small" @click="openQuota(row)">配额</el-button>
           <el-button size="small" @click="openUsers(row)">用户 / 重置密码</el-button>
+          <el-button size="small" @click="openProbe(row)">接口自检</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -62,10 +63,31 @@
     <el-dialog v-model="credDlg" title="API 凭证（明文只显示一次）" width="560px">
       <p class="muted">
         给 MT5 connector 用：放到 Windows VPS 的环境变量 FOREX_CONNECTOR_API_KEY，不要写进配置文件或仓库。
+        同一个凭证也用于 PAMM API 推送（POST /api/v1/pamm/settlements，X-API-Key 头）。
       </p>
       <el-input :model-value="credKey" readonly style="font-family: monospace" />
       <template #footer>
+        <el-button @click="probeFromCred">接口自检</el-button>
         <el-button type="primary" @click="credDlg = false">我已保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="probeDlg" :title="`接口自检：${probeTenant.name || ''}`" width="520px">
+      <el-form :model="probeForm" label-width="110px">
+        <el-form-item label="接口">
+          <el-select v-model="probeForm.kind" style="width: 100%">
+            <el-option label="MT5 connector（/connector/whoami）" value="connector" />
+            <el-option label="PAMM API（/pamm/whoami）" value="pamm" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="API 凭证">
+          <el-input v-model="probeForm.key" show-password placeholder="fx_ 开头的凭证（X-API-Key）" style="font-family: monospace" />
+        </el-form-item>
+      </el-form>
+      <pre v-if="probeResult" class="probe-result">{{ probeResult }}</pre>
+      <template #footer>
+        <el-button @click="probeDlg = false">关闭</el-button>
+        <el-button type="primary" :loading="probeLoading" @click="runProbe">自检</el-button>
       </template>
     </el-dialog>
 
@@ -139,6 +161,11 @@ const users = ref([])
 const resetDlg = ref(false)
 const resetTarget = reactive({ tenant_id: null, user_id: null, username: '' })
 const resetForm = reactive({ new_password: '', confirm: '' })
+const probeDlg = ref(false)
+const probeLoading = ref(false)
+const probeTenant = reactive({ id: null, name: '' })
+const probeForm = reactive({ kind: 'connector', key: '' })
+const probeResult = ref('')
 
 async function load() {
   loading.value = true
@@ -269,5 +296,57 @@ async function submitReset() {
   }
 }
 
+function openProbe(row) {
+  Object.assign(probeTenant, { id: row.id, name: row.name })
+  Object.assign(probeForm, { kind: 'connector', key: '' })
+  probeResult.value = ''
+  probeDlg.value = true
+}
+
+function probeFromCred() {
+  Object.assign(probeTenant, { id: null, name: '刚签发的凭证' })
+  Object.assign(probeForm, { kind: 'connector', key: credKey.value })
+  probeResult.value = ''
+  probeDlg.value = true
+}
+
+async function runProbe() {
+  const key = (probeForm.key || '').trim()
+  if (!key) {
+    ElMessage.warning('请填写 API 凭证')
+    return
+  }
+  probeLoading.value = true
+  probeResult.value = ''
+  try {
+    // 自检用的假 Key 会返回 401，这里显式跳过全局 401 登出拦截（否则会把超管踢下线）
+    const hdr = { headers: { 'X-API-Key': key }, skipAuthRedirect: true }
+    const r = probeForm.kind === 'pamm'
+      ? await api.get('/pamm/whoami', hdr)
+      : await api.get('/connector/whoami', hdr)
+    probeResult.value = JSON.stringify(r.data, null, 2)
+    ElMessage.success('凭证有效，租户启用')
+  } catch (e) {
+    probeResult.value = errMsg(e)
+    ElMessage.error(errMsg(e))
+  } finally {
+    probeLoading.value = false
+  }
+}
+
 onMounted(load)
 </script>
+
+<style scoped>
+.probe-result {
+  background: #f5f7fa;
+  border: 1px solid #e4e7ed;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin: 0;
+}
+</style>
