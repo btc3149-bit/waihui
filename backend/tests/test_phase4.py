@@ -386,3 +386,28 @@ def test_login_lockout_after_repeated_failures(client):
     assert client.post(
         "/api/v1/auth/login", json={"username": "leader_lk", "password": "leader-pass"}
     ).status_code == 200
+
+
+def test_login_lockout_key_uses_cf_connecting_ip_behind_tunnel():
+    """经 Cloudflare Tunnel 进来时对端是 127.0.0.1，登录防爆破的 IP 维度要用 CF-Connecting-IP 的真实客户端 IP。"""
+    from starlette.requests import Request
+
+    from app.routers.auth import _fail_key
+
+    def req(peer: str, headers: dict[str, str] | None = None) -> Request:
+        scope = {
+            "type": "http", "method": "POST", "path": "/api/v1/auth/login", "scheme": "https",
+            "query_string": b"", "server": ("testserver", 80), "client": (peer, 12345),
+            "headers": [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
+        }
+        return Request(scope)
+
+    # 隧道场景：对端回环 → 用 CF-Connecting-IP（不同客户端 IP 互不影响锁定）
+    assert _fail_key("Alice", req("127.0.0.1", {"cf-connecting-ip": "203.0.113.7"})) == "alice|203.0.113.7"
+    assert _fail_key("alice", req("127.0.0.1", {"cf-connecting-ip": "198.51.100.9"})) == "alice|198.51.100.9"
+    # 同机 Caddy 反代：X-Forwarded-For 第一跳
+    assert _fail_key("alice", req("127.0.0.1", {"x-forwarded-for": "203.0.113.7, 127.0.0.1"})) == "alice|203.0.113.7"
+    # 直连（非回环对端）不采信伪造头，仍按对端地址计
+    assert _fail_key("alice", req("10.0.0.5", {"cf-connecting-ip": "203.0.113.7"})) == "alice|10.0.0.5"
+    # 没有头时退回对端地址
+    assert _fail_key("alice", req("127.0.0.1")) == "alice|127.0.0.1"

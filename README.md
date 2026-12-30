@@ -10,7 +10,7 @@
 ## 目录
 
 ```
-docs/                  方案文档（v1 历史 / v2 拍板稿）+ 部署文档.md
+docs/                  方案文档（v1 历史 / v2 拍板稿）+ Cloudflare部署方案.md（推荐）+ 部署文档.md（备选）
 backend/               FastAPI + SQLAlchemy 2 + PostgreSQL（一期 MVP 模块 1~8）
   app/
     config.py          配置（backend/.env 与环境变量）
@@ -80,7 +80,9 @@ npm run build      # 产出 dist/，由后端直接托管
 
 ### 方式 B：Docker Compose（VPS 部署）
 
-完整步骤（环境变量、HTTPS 反代、RLS 验证、备份 cron、升级、排错）见 [`docs/部署文档.md`](docs/部署文档.md)。
+**推荐**：Cloudflare 优先部署（`updusk.com`）——前端静态在 Cloudflare Workers Static Assets、入口走 Cloudflare Tunnel（VPS 不需要公网 IP/不开端口/不用 Nginx）、备份进 R2，VPS 1C2G 起步，详见 [`docs/Cloudflare部署方案.md`](docs/Cloudflare部署方案.md)。
+
+备选：有公网 IP + Caddy 反代的完整步骤（环境变量、HTTPS 反代、RLS 验证、备份 cron、升级、排错）见 [`docs/部署文档.md`](docs/部署文档.md)。
 
 ```bash
 cp .env.example .env    # 填 POSTGRES_PASSWORD / FOREX_APP_PASSWORD / JWT_SECRET / ADMIN_PASSWORD / PAYOUT_ENC_KEY

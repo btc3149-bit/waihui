@@ -1,0 +1,20 @@
+# Cloudflare Workers Static Assets：前端 SPA + /api 反向代理到隧道入口。
+# 部署：cd cloudflare && CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... npx wrangler deploy
+name = "waihui-web"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+routes = [
+  { pattern = "updusk.com/*", zone_name = "updusk.com" },
+  { pattern = "www.updusk.com/*", zone_name = "updusk.com" },
+]
+
+[vars]
+API_HOST = "api.updusk.com"
+
+[assets]
+directory = "../frontend/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/health", "/docs", "/openapi.json"]

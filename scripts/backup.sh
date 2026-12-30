@@ -6,6 +6,7 @@
 # 可选环境变量：
 #   PG_CONTAINER  postgres 容器名（compose 默认 forex-db；本机开发库是 forex-pg）
 #   PG_USER/PG_DB 默认 forex / forex
+#   R2_REMOTE    （可选）rclone 目标，如 r2:updusk-backups/forex；设了且装了 rclone 会在自检通过后上传到 Cloudflare R2
 #
 # 保留策略：日备保留最近 7 份；每周一 1 份保留 4 份（约 1 个月）；每月 1 号 1 份保留 6 份。
 # 备份口令（BACKUP_PASSPHRASE）丢失则备份无法解密——请单独保存在密码管理器，不要和备份放一起。
@@ -31,6 +32,16 @@ if [ "$(openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE -in "$OU
   exit 1
 fi
 echo "[backup] 完成：${OUT}（$(du -h "${OUT}" | cut -f1)）"
+
+# 可选：上传到 Cloudflare R2（rclone）。R2_REMOTE 形如 r2:updusk-backups/forex；未设置或没装 rclone 则跳过。
+if [ -n "${R2_REMOTE:-}" ]; then
+  if command -v rclone >/dev/null 2>&1; then
+    rclone copy "$OUT" "$R2_REMOTE"
+    echo "[backup] 已上传 R2：$R2_REMOTE/$(basename "$OUT")"
+  else
+    echo "[backup] R2_REMOTE 已设置但未找到 rclone，跳过 R2 上传（仅本地备份）" >&2
+  fi
+fi
 
 # 保留策略（纯 bash 遍历，按文件名里的日期排序）
 python3 - "$BACKUP_DIR" <<'PY'

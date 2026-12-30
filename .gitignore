@@ -29,3 +29,6 @@ backups/
 .claude/
 .idea/
 .vscode/
+
+# Cloudflare wrangler 本地缓存
+.wrangler/

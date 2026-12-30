@@ -24,9 +24,26 @@ _login_failures: dict[str, list[float]] = {}
 _login_lock = threading.Lock()
 
 
-def _fail_key(username: str, request: Request) -> str:
+def _client_ip(request: Request) -> str:
+    """真实客户端 IP。
+
+    走 Cloudflare Tunnel 时 cloudflared 从本机回环连进 uvicorn（对端是 127.0.0.1），
+    真实客户端 IP 由 Cloudflare 写在 CF-Connecting-IP 头里；同机反代（Caddy）则写在
+    X-Forwarded-For 第一跳。只在对端是回环地址时才采信这些头，避免直连时被伪造。
+    """
     host = request.client.host if request.client else ""
-    return f"{username.strip().lower()}|{host}"
+    if host in ("127.0.0.1", "::1"):
+        cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+        if cf_ip:
+            return cf_ip
+        xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        if xff:
+            return xff
+    return host
+
+
+def _fail_key(username: str, request: Request) -> str:
+    return f"{username.strip().lower()}|{_client_ip(request)}"
 
 
 def reset_login_limits() -> None:

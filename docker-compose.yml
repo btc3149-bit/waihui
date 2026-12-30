@@ -1,5 +1,9 @@
-# 生产部署（单机 Docker Compose）。详细步骤见 docs/部署文档.md。
+# 生产部署（单机 Docker Compose）。详细步骤见 docs/Cloudflare部署方案.md（推荐，无公网端口的 Cloudflare 隧道）
+# 与 docs/部署文档.md（备选：有公网 IP + Caddy 反代）。
 # 在仓库根目录放 .env（从 .env.example 复制并填写），然后 docker compose up -d --build
+#
+# 结构：db（PostgreSQL 15） + api（FastAPI，只绑 127.0.0.1:8000） + cloudflared（Cloudflare 隧道，纯出站）
+# 公网入口（updusk.com 静态前端 + /api 代理 + TLS/WAF）都在 Cloudflare 边缘，VPS 不需要公网 IP、不用开 80/443、不用装 Nginx/Caddy。
 services:
   db:
     image: postgres:15-alpine
@@ -46,12 +50,26 @@ services:
       PAYOUT_CONCENTRATION_RATIO: ${PAYOUT_CONCENTRATION_RATIO:-0.5}
       PAYOUT_SPIKE_MULTIPLE: ${PAYOUT_SPIKE_MULTIPLE:-3}
     ports:
-      # 只绑本机，由前面的反向代理（Caddy/Nginx）对外提供 HTTPS
+      # 只绑本机回环：仅供同机 cloudflared 走隧道（api.updusk.com → http://localhost:8000），不暴露公网。
+      # 若改用 docs/部署文档.md 的 Caddy 反代方案，也由本机反代转发到 127.0.0.1:8000。
       - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
     restart: unless-stopped
+
+  # Cloudflare 隧道（纯出站）：把公网 api.updusk.com 的流量送到本机 127.0.0.1:8000。
+  # 隧道在 Cloudflare 侧配置（远端管理：cfd_tunnel 名 waihui-vps，ingress: api.updusk.com → http://localhost:8000）。
+  # 必须 network_mode: host，容器里的 localhost 才是 VPS 本机回环（api 端口只绑 127.0.0.1）。
+  # CLOUDFLARE_TUNNEL_TOKEN 在 .env 里设置（不要入库）。
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: forex-tunnel
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?请在 .env 中设置 CLOUDFLARE_TUNNEL_TOKEN（Cloudflare 隧道 token）}
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - api
 
 volumes:
   pgdata:
