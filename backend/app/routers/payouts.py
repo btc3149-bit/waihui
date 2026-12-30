@@ -601,6 +601,8 @@ def report_item(
     db: Session = Depends(get_db_with_tenant),
 ):
     """热钱包通道：本地签名器广播成功后，逐笔上报交易哈希。"""
+    # 与 cancel_batch 同一把批次级事务锁：避免「取消先抢到、上报随后把批次改回 executed」的反向竞态
+    advisory_xact_lock(db, "payout_batch_item", user.tenant_id, batch_id)
     batch = _get_batch(db, user.tenant_id, batch_id)
     if batch.channel != "hot_wallet":
         raise HTTPException(status_code=400, detail="只有热钱包批次支持逐笔上报")
@@ -753,6 +755,8 @@ def cancel_batch(
     user: User = Depends(require_tenant_leader),
     db: Session = Depends(get_db_with_tenant),
 ):
+    # 与 report_item 同一把批次级事务锁（先取锁再读，保证读到的是最新已提交状态）
+    advisory_xact_lock(db, "payout_batch_item", user.tenant_id, batch_id)
     batch = _get_batch(db, user.tenant_id, batch_id)
     if batch.status != "draft":
         raise HTTPException(status_code=400, detail="只有草稿批次可以取消")

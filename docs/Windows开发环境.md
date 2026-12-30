@@ -79,7 +79,7 @@ $env:ADMIN_USERNAME="admin"; $env:ADMIN_PASSWORD="你的超管密码"
 python -m app.seed            # 建表 + 创建平台超管
 python -m app.migrate_rls     # 建 forex_app 角色 + 19 张表 RLS 策略（共 20 条策略，可重复执行）
 
-python -m pytest -q           # 期望 103 passed
+python -m pytest -q           # 期望 110 passed
 ```
 
 > 如果 `FOREX_APP_PASSWORD` 设置了，`migrate_rls` 会用它设置 `forex_app` 的密码：

@@ -198,3 +198,106 @@ def validate_tenant_override(override: dict, template: dict | None) -> None:
             base_gate = int(base["tier_extra_gates"][str(k)])
             if gate < base_gate:
                 raise ValueError(f"L{k} 额外门控不得低于平台模板 {base_gate}")
+
+
+def validate_platform_template(config: dict) -> None:
+    """校验平台默认参数模板结构（写入前拦截脏模板，避免后续租户校验/计算时 500）。"""
+    if not isinstance(config, dict):
+        raise ValueError("配置必须为对象")
+    unknown = set(config) - set(DEFAULT_CONFIG)
+    if unknown:
+        raise ValueError(f"未知字段：{sorted(unknown)}")
+
+    if "grade_rates" in config:
+        rates = config["grade_rates"]
+        if not isinstance(rates, dict):
+            raise ValueError("grade_rates 必须为对象")
+        for k, v in rates.items():
+            if str(k) not in DEFAULT_CONFIG["grade_rates"]:
+                raise ValueError(f"未知代数：{k}")
+            rate = _decimal(v, f"grade_rates.{k}")
+            if rate < 0 or rate > 1:
+                raise ValueError(f"L{k} 费率超出范围")
+        if sum(Decimal(str(v)) for v in rates.values()) > Decimal("0.90"):
+            raise ValueError("级差费率合计不得超过 90%")
+
+    if "grade_gates" in config:
+        gates = config["grade_gates"]
+        if not isinstance(gates, dict):
+            raise ValueError("grade_gates 必须为对象")
+        for k, v in gates.items():
+            if str(k) not in DEFAULT_CONFIG["grade_gates"]:
+                raise ValueError(f"未知代数：{k}")
+            _small_int(v, f"grade_gates.{k}")
+
+    if "matching_rate" in config:
+        rate = _decimal(config["matching_rate"], "matching_rate")
+        if rate < 0 or rate > 1:
+            raise ValueError("matching_rate 必须在 0 ~ 1 之间")
+    if "payout_cap" in config:
+        cap = _decimal(config["payout_cap"], "payout_cap")
+        if cap <= 0 or cap > 1:
+            raise ValueError("payout_cap 必须在 (0, 1] 之间")
+
+    for flag in ("matching_enabled", "active_gate_enabled", "dynamic_compression", "tier_enabled"):
+        if flag in config and not isinstance(config[flag], bool):
+            raise ValueError(f"{flag} 必须为布尔值")
+
+    if "min_rates" in config:
+        mr = config["min_rates"]
+        if not isinstance(mr, dict):
+            raise ValueError("min_rates 必须为对象")
+        for k, v in mr.items():
+            if str(k) not in DEFAULT_CONFIG["grade_rates"]:
+                raise ValueError(f"min_rates 未知代数：{k}")
+            d = _decimal(v, f"min_rates.{k}")
+            if d < 0 or d > 1:
+                raise ValueError(f"min_rates.{k} 超出范围")
+
+    if "tier_rules" in config:
+        rules = config["tier_rules"]
+        if not isinstance(rules, dict):
+            raise ValueError("tier_rules 必须为对象")
+        allowed = {"threshold", "extra_generations", "rate_bonus", "leadership_pool_share"}
+        for name, rule in rules.items():
+            if name not in DEFAULT_CONFIG["tier_rules"]:
+                raise ValueError(f"未知 tier：{name}")
+            if not isinstance(rule, dict):
+                raise ValueError(f"tier_rules.{name} 必须为对象")
+            extra = set(rule) - allowed
+            if extra:
+                raise ValueError(f"tier_rules.{name} 含不允许的字段：{sorted(extra)}")
+            missing = {"threshold", "extra_generations", "rate_bonus"} - set(rule)
+            if missing:
+                raise ValueError(f"tier_rules.{name} 缺少字段：{sorted(missing)}")
+            threshold = _decimal(rule["threshold"], f"tier_rules.{name}.threshold")
+            if threshold <= 0:
+                raise ValueError(f"tier_rules.{name}.threshold 必须大于 0")
+            _small_int(rule["extra_generations"], f"tier_rules.{name}.extra_generations", minimum=0, maximum=10)
+            bonus = _decimal(rule["rate_bonus"], f"tier_rules.{name}.rate_bonus")
+            if bonus < 0 or bonus > Decimal("0.10"):
+                raise ValueError(f"tier_rules.{name}.rate_bonus 必须在 0 ~ 0.10 之间")
+            if "leadership_pool_share" in rule:
+                share = _decimal(rule["leadership_pool_share"], f"tier_rules.{name}.leadership_pool_share")
+                if share < 0 or share >= 1:
+                    raise ValueError(f"tier_rules.{name}.leadership_pool_share 必须在 [0, 1) 之间")
+
+    if "tier_extra_rates" in config:
+        rates = config["tier_extra_rates"]
+        if not isinstance(rates, dict):
+            raise ValueError("tier_extra_rates 必须为对象")
+        for k, v in rates.items():
+            if str(k) not in DEFAULT_CONFIG["tier_extra_rates"]:
+                raise ValueError(f"未知额外代数：{k}")
+            rate = _decimal(v, f"tier_extra_rates.{k}")
+            if rate < 0 or rate > 1:
+                raise ValueError(f"L{k} 额外费率超出范围")
+
+    if "tier_extra_gates" in config:
+        gates = config["tier_extra_gates"]
+        if not isinstance(gates, dict):
+            raise ValueError("tier_extra_gates 必须为对象")
+        for k, v in gates.items():
+            if str(k) not in DEFAULT_CONFIG["tier_extra_gates"]:
+                raise ValueError(f"未知额外代数：{k}")
+            _small_int(v, f"tier_extra_gates.{k}", minimum=0, maximum=100)

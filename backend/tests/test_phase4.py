@@ -270,7 +270,7 @@ def test_risk_clusters_groups_shared_address_and_account(client):
     for c in body["clusters"]:
         by_kind.setdefault(c["kind"], []).append(c)
     addr_cluster = by_kind["shared_address"][0]
-    assert addr_cluster["key"] == addr.lower()
+    assert addr_cluster["key"] == addr  # TRC20 地址大小写敏感，聚类 key 保留原样（不 .lower()）
     assert {n["username"] for n in addr_cluster["nodes"]} == {"cl_1", "cl_2"}
     assert len(addr_cluster["tenants"]) == 2
     acct_cluster = by_kind["cross_tenant_account"][0]

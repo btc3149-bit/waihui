@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..deps import get_db_with_tenant, audit, require_tenant_leader, require_tenant_member
@@ -30,6 +31,24 @@ def _node_by_username(db: Session, tenant_id: int, username: str) -> MemberNode:
     if node is None:
         raise HTTPException(status_code=400, detail=f"成员没有推广节点：{username}")
     return node
+
+
+def _duplicate_or_conflict(db: Session, tenant_id: int, external_ref: str | None) -> dict:
+    """并发写入撞唯一约束：有 external_ref 且已有同键结算单 → 按幂等返回 duplicate；否则 409。"""
+    if external_ref:
+        existing = db.scalar(
+            select(Settlement).where(Settlement.tenant_id == tenant_id, Settlement.external_ref == external_ref)
+        )
+        if existing is not None:
+            return {
+                "settlement_id": existing.id,
+                "period": existing.period,
+                "broker": existing.broker,
+                "items": 0,
+                "adjustments": 0,
+                "duplicate": True,
+            }
+    raise HTTPException(status_code=409, detail="结算单并发写入冲突，请重试")
 
 
 def _do_import(
@@ -61,80 +80,84 @@ def _do_import(
                 "adjustments": 0,
                 "duplicate": True,
             }
-    st = Settlement(
-        tenant_id=tenant_id,
-        period=period,
-        broker=broker,
-        master_account=master_account,
-        source=source,
-        external_ref=external_ref,
-        created_by=actor_id,
-    )
-    db.add(st)
-    db.flush()
-    for it in items:
-        acct = db.scalar(
-            select(TradingAccount).where(
-                TradingAccount.tenant_id == tenant_id,
-                TradingAccount.broker == broker,
-                TradingAccount.account_no == it.investor_account,
-            )
+    try:
+        st = Settlement(
+            tenant_id=tenant_id,
+            period=period,
+            broker=broker,
+            master_account=master_account,
+            source=source,
+            external_ref=external_ref,
+            created_by=actor_id,
         )
-        if it.member_username:
-            node = _node_by_username(db, tenant_id, it.member_username)
-            if acct is None:
-                acct = TradingAccount(
-                    tenant_id=tenant_id,
-                    member_node_id=node.id,
-                    broker=broker,
-                    account_no=it.investor_account,
-                    master_account=master_account,
+        db.add(st)
+        db.flush()
+        for it in items:
+            acct = db.scalar(
+                select(TradingAccount).where(
+                    TradingAccount.tenant_id == tenant_id,
+                    TradingAccount.broker == broker,
+                    TradingAccount.account_no == it.investor_account,
                 )
-                db.add(acct)
-                db.flush()
-            elif acct.member_node_id != node.id:
-                raise HTTPException(status_code=400, detail=f"账户 {it.investor_account} 已归属其他成员")
-        else:
-            # connector 推送：归属成员由已挂载账户决定，未挂载的账户拒绝入账
-            if acct is None:
-                raise HTTPException(status_code=400, detail=f"账户未挂载成员：{it.investor_account}")
-            node = db.get(MemberNode, acct.member_node_id)
-            if node is None or node.tenant_id != tenant_id:
-                raise HTTPException(status_code=400, detail=f"账户归属异常：{it.investor_account}")
-        db.add(
-            SettlementItem(
-                settlement_id=st.id,
-                tenant_id=tenant_id,
-                period=period,
-                investor_account_no=it.investor_account,
-                member_node_id=node.id,
-                net_profit=it.net_profit,
-                performance_fee=it.performance_fee,
-                hwm_flag=it.hwm_flag,
             )
-        )
-    for a in adjustments:
-        node = _node_by_username(db, tenant_id, a.member_username)
-        db.add(
-            SettlementAdjustment(
-                settlement_id=st.id,
-                tenant_id=tenant_id,
-                period=period,
-                member_node_id=node.id,
-                type=a.type,
-                amount=a.amount,
-                related_period=a.related_period,
-                note=a.note,
+            if it.member_username:
+                node = _node_by_username(db, tenant_id, it.member_username)
+                if acct is None:
+                    acct = TradingAccount(
+                        tenant_id=tenant_id,
+                        member_node_id=node.id,
+                        broker=broker,
+                        account_no=it.investor_account,
+                        master_account=master_account,
+                    )
+                    db.add(acct)
+                    db.flush()
+                elif acct.member_node_id != node.id:
+                    raise HTTPException(status_code=400, detail=f"账户 {it.investor_account} 已归属其他成员")
+            else:
+                # connector 推送：归属成员由已挂载账户决定，未挂载的账户拒绝入账
+                if acct is None:
+                    raise HTTPException(status_code=400, detail=f"账户未挂载成员：{it.investor_account}")
+                node = db.get(MemberNode, acct.member_node_id)
+                if node is None or node.tenant_id != tenant_id:
+                    raise HTTPException(status_code=400, detail=f"账户归属异常：{it.investor_account}")
+            db.add(
+                SettlementItem(
+                    settlement_id=st.id,
+                    tenant_id=tenant_id,
+                    period=period,
+                    investor_account_no=it.investor_account,
+                    member_node_id=node.id,
+                    net_profit=it.net_profit,
+                    performance_fee=it.performance_fee,
+                    hwm_flag=it.hwm_flag,
+                )
             )
+        for a in adjustments:
+            node = _node_by_username(db, tenant_id, a.member_username)
+            db.add(
+                SettlementAdjustment(
+                    settlement_id=st.id,
+                    tenant_id=tenant_id,
+                    period=period,
+                    member_node_id=node.id,
+                    type=a.type,
+                    amount=a.amount,
+                    related_period=a.related_period,
+                    note=a.note,
+                )
+            )
+        audit(
+            db,
+            tenant_id,
+            actor_id,
+            "settlement.import",
+            f"period={period} broker={broker} items={len(items)} adjustments={len(adjustments)}",
         )
-    audit(
-        db,
-        tenant_id,
-        actor_id,
-        "settlement.import",
-        f"period={period} broker={broker} items={len(items)} adjustments={len(adjustments)}",
-    )
-    db.commit()
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _duplicate_or_conflict(db, tenant_id, external_ref)
     return {
         "settlement_id": st.id,
         "period": period,

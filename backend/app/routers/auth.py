@@ -66,8 +66,18 @@ def _locked_seconds(key: str, now: float) -> int:
         return 0
 
 
+_LOGIN_FAILURES_MAX_KEYS = 10_000  # 防随机用户名刷爆内存：超过上限先清过期键，仍超限则丢最早插入的键
+
+
 def _record_failure(key: str, now: float) -> None:
     with _login_lock:
+        if key not in _login_failures and len(_login_failures) >= _LOGIN_FAILURES_MAX_KEYS:
+            window = settings.login_lock_minutes * 60
+            stale = [k for k, ts in _login_failures.items() if not ts or now - ts[-1] >= window]
+            for k in stale:
+                _login_failures.pop(k, None)
+            while len(_login_failures) >= _LOGIN_FAILURES_MAX_KEYS:
+                _login_failures.pop(next(iter(_login_failures)))
         _login_failures.setdefault(key, []).append(now)
 
 

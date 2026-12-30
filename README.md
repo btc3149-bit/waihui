@@ -2,7 +2,7 @@
 
 > 方案文档：[`docs/方案文档-v2.md`](docs/方案文档-v2.md)（2026-12-27 拍板稿，v2.0）
 > 线上地址：**https://updusk.com**（Cloudflare Workers Static Assets 前端 + Cloudflare Tunnel `api.updusk.com` → origin；部署见 [`docs/Cloudflare部署方案.md`](docs/Cloudflare部署方案.md)；当前 origin 为本机 Windows 的 uvicorn + PostgreSQL）
-> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；后端 103 项（含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 6 项）、connector 21 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
+> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；后端 110 项（含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项）、connector 21 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
 
 ## 一句话
 
@@ -30,7 +30,7 @@ backend/               FastAPI + SQLAlchemy 2 + PostgreSQL（一期 MVP 模块 1
     migrate_rls.py     RLS 加固迁移（创建 forex_app 角色 + RLS 策略）
     docker-entrypoint.sh  容器启动：seed → migrate_rls → uvicorn
   migrations/          SQL 迁移（001_rls.sql / 002_rls_revert.sql）
-  tests/               pytest（103 项，含 RLS 6 项 / 三期 6 项 / 四期 9 项 / 审计修复回归 19 项 / 密码管理 17 项 / 打磨回归 6 项；全部在 RLS 生效下运行）
+  tests/               pytest（110 项，含 RLS 6 项 / 三期 6 项 / 四期 9 项 / 审计修复回归 19 项 / 密码管理 17 项 / 打磨回归 13 项；全部在 RLS 生效下运行）
 frontend/              Vue3 + Element Plus + Vite 单页应用（按角色自动切换三个端）
   src/views/admin/     总端：租户管理、全局台账、平台结算、参数模板、跨租户风控
   src/views/tenant/    子端：概览、归属树、交易账户、结算接入、台账、打款、计酬参数
@@ -245,7 +245,7 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 ## 测试
 
 ```
-后端：103 passed  （规则引擎 16 + 隔离 3 + 验收 4 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 9 + 审计修复回归 19 + 密码管理 17 + 打磨回归 6）
+后端：110 passed  （规则引擎 16 + 隔离 3 + 验收 4 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 9 + 审计修复回归 19 + 密码管理 17 + 打磨回归 13）
   └ 审计修复回归 19 = test_audit_fixes.py 6（F1–F5）+ test_audit_f6_f14.py 13（F6–F14）
 connector：21 passed  （解析器 6 + 配置 6 + 客户端 4 + MT5 读取层 5）
 wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算兜底 + gasPrice 缓冲）
@@ -253,7 +253,7 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 
 - `tests/test_phase2.py`：**二期**——跨租户账户扫描与解除、没收冻结周期并拦截重算、已打款周期拒绝没收、月结全自动与幂等、全局报表数字、动态压缩、connector 推送自动计算。
 - `tests/test_phase3.py`：**三期**——PAMM connector 推送/幂等/与 MT5 源隔离、Silver 解锁第 11 代（费率 2%）、Gold 领导奖池（5% 平分、月结单与汇总单列）、默认关闭不产生领导奖池、租户配额超限 402、租户与全局用量。
-- `tests/test_polish.py`：**打磨回归**——cascade 对账差额回退 pending、热钱包批次被没收作废明细后的收口、取消批次与执行并发防丢失更新、CSV 导入 BOM、超长 broker/tx_ref 422、建租户/建成员初始密码强度校验（与改密/重置同一规则）。
+- `tests/test_polish.py`：**打磨回归**（13 项）——cascade 对账差额回退 pending、热钱包批次被没收作废明细后的收口、取消批次与执行并发防丢失更新、CSV 导入 BOM、超长 broker/tx_ref 422、建租户/建成员初始密码强度校验；动态压缩重编号、并发 external_ref 幂等、并发建租户 409、TRC20 地址大小写敏感聚类、平台模板结构校验、登录失败计数容量上限、report/cancel 批次级锁。
 - `tests/test_phase4.py`：**四期**——异常检测纯函数（集中/复用/突增阈值）、批次异常落旗标且不置 suspect、风控扫描含打款异常、cascade 对账（差额/一致/禁用直接 paid/escrow 拒绝）、同源聚类、晋级历史与去重、审计日志（超管/团队长/推广员 403）、登录 5 次失败锁定 429 与清空、经 Cloudflare 隧道时锁定键取 `CF-Connecting-IP`（回环对端才采信，防伪造）。
 - `tests/test_audit_fixes.py`：**审计 F1–F5 回归**——部分打款批次不可取消、failed 明细占额度并阻止重复建批、取消批次释放额度且不可重试、负调整重算幂等、平台规则模板对租户计算生效、未取消批次阻止重算。
 - `tests/test_audit_f6_f14.py`：**审计 F6–F14 回归**——改回当前地址清 pending、租户覆盖高级字段校验、地址格式与链校验、forfeit 作废草稿批次并阻止执行、并发建批/执行/计算串行化、broker 维度标记 paid、非 dev 环境 JWT_SECRET 必填、同链同地址冲突识别、配额下限、重名并发 409。

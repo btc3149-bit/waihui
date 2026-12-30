@@ -4,6 +4,7 @@ import secrets
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_admin_db
@@ -47,22 +48,27 @@ def create_tenant(body: TenantCreate, admin: User = Depends(require_super_admin)
         validate_password_strength(body.leader_password)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    tenant = Tenant(name=body.name, code=body.code, platform_route=body.platform_route)
-    db.add(tenant)
-    db.flush()
-    leader = User(
-        tenant_id=tenant.id,
-        role="tenant_leader",
-        username=body.leader_username,
-        password_hash=hash_password(body.leader_password),
-        display_name=body.leader_display_name or body.leader_username,
-    )
-    db.add(leader)
-    db.flush()
-    root = MemberNode(tenant_id=tenant.id, user_id=leader.id, parent_id=None)
-    db.add(root)
-    audit(db, tenant.id, admin.id, "tenant.create", f"code={body.code} leader={leader.username}")
-    db.commit()
+    try:
+        tenant = Tenant(name=body.name, code=body.code, platform_route=body.platform_route)
+        db.add(tenant)
+        db.flush()
+        leader = User(
+            tenant_id=tenant.id,
+            role="tenant_leader",
+            username=body.leader_username,
+            password_hash=hash_password(body.leader_password),
+            display_name=body.leader_display_name or body.leader_username,
+        )
+        db.add(leader)
+        db.flush()
+        root = MemberNode(tenant_id=tenant.id, user_id=leader.id, parent_id=None)
+        db.add(root)
+        audit(db, tenant.id, admin.id, "tenant.create", f"code={body.code} leader={leader.username}")
+        db.commit()
+    except IntegrityError as exc:
+        # 并发下两个请求同时通过前置查重：由唯一约束兜底，返回 409 而不是 500
+        db.rollback()
+        raise HTTPException(status_code=409, detail="租户编码或团队长用户名已存在") from exc
     out = _tenant_out(tenant)
     out.update({"leader_user_id": leader.id, "leader_node_id": root.id, "leader_username": leader.username})
     return out

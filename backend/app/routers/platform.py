@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 from ..database import get_admin_db
 from ..deps import audit, require_super_admin
 from ..engine.close import close_period, generate_platform_settlements
-from ..engine.params import platform_default_config
+from ..engine.params import platform_default_config, validate_platform_template
 from ..payouts.anomaly import scan_payout_anomalies
+from .payouts import _norm_address
 from ..models import (
     AuditLog,
     CommissionEntry,
@@ -52,6 +53,10 @@ def put_platform_rules(
     admin: User = Depends(require_super_admin),
     db: Session = Depends(get_admin_db),
 ):
+    try:
+        validate_platform_template(body.config)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     row = db.scalar(select(RuleConfig).where(RuleConfig.tenant_id.is_(None)))
     if row is None:
         row = RuleConfig(tenant_id=None, config=body.config, updated_by=admin.id)
@@ -335,7 +340,7 @@ def risk_clusters(admin: User = Depends(require_super_admin), db: Session = Depe
     pas = db.scalars(select(PayoutAddress).where(PayoutAddress.active_address.isnot(None))).all()
     by_addr: dict[str, list[PayoutAddress]] = defaultdict(list)
     for pa in pas:
-        by_addr[pa.active_address.strip().lower()].append(pa)
+        by_addr[_norm_address(pa.chain, pa.active_address.strip())].append(pa)
     for addr, group in by_addr.items():
         if len(group) < 2:
             continue
@@ -378,7 +383,7 @@ def scan_risk(admin: User = Depends(require_super_admin), db: Session = Depends(
     pas = db.scalars(select(PayoutAddress).where(PayoutAddress.active_address.isnot(None))).all()
     by_addr: dict[str, list[PayoutAddress]] = defaultdict(list)
     for pa in pas:
-        by_addr[pa.active_address.strip().lower()].append(pa)
+        by_addr[_norm_address(pa.chain, pa.active_address.strip())].append(pa)
     for group in by_addr.values():
         if len(group) < 2:
             continue

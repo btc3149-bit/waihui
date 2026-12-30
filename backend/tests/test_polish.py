@@ -248,3 +248,201 @@ def test_create_tenant_and_member_reject_weak_password(client):
     assert r.status_code == 422
     r = client.post("/api/v1/members", json={"username": "ok_pw_member", "password": "good-pass1"}, headers=h)
     assert r.status_code == 200
+
+
+# ================================================================ 第二轮打磨（审计报告遗留 7 项）
+
+
+def test_dynamic_compression_renumbers_generations(client):
+    """动态压缩：跳过不活跃节点后，后面的节点顶上并重新编号（L1、L2…连续），而不是保留原代数留空档。"""
+    admin = admin_headers(client)
+    t = create_tenant(client, admin, "polzip", "leader_polzip")
+    h = login(client, "leader_polzip", "leader-pass1")
+    a = create_member(client, h, "polzip_a", t["leader_node_id"])["node_id"]
+    b = create_member(client, h, "polzip_b", a)["node_id"]
+    c = create_member(client, h, "polzip_c", b)["node_id"]
+    d = create_member(client, h, "polzip_d", c)["node_id"]
+    r = client.post(
+        "/api/v1/settlements/import",
+        json={
+            "period": PERIOD,
+            "broker": "BrokerZip",
+            "master_account": "M-Zip",
+            "items": [
+                {"investor_account": "ZIP-1", "member_username": "polzip_d", "net_profit": "5000", "performance_fee": "1000"},
+                {"investor_account": "ZIP-2", "member_username": "polzip_b", "net_profit": "5000", "performance_fee": "1000"},
+            ],
+        },
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    r = client.put(f"/api/v1/tenants/{t['id']}/rules", json={"config": {"active_gate_enabled": False}}, headers=h)
+    assert r.status_code == 200, r.text
+    s = client.post("/api/v1/settlements/compute", json={"period": PERIOD}, headers=h).json()
+    assert _d(s["grade_total"]) == _d("880")  # d: 180+150+120+100；b: 180+150
+
+    r = client.put(
+        f"/api/v1/tenants/{t['id']}/rules",
+        json={"config": {"active_gate_enabled": False, "dynamic_compression": True}},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    s = client.post("/api/v1/settlements/compute", json={"period": PERIOD}, headers=h).json()
+    # d 的链 [c(活跃直推) → b(跳过) → a(活跃直推) → root(跳过)] 压缩后重新编号为 [c=L1 180, a=L2 150]；
+    # b 的链 [a → root(跳过)] → [a=L1 180] → 合计 510（若保留原代数，a 会拿 L3 12% → 480）
+    assert _d(s["grade_total"]) == _d("510"), s["grade_total"]
+
+
+def test_concurrent_duplicate_external_ref_returns_duplicate(client, monkeypatch):
+    """并发同 external_ref 推送：查重窗口内撞唯一约束时，回滚重查返回 duplicate（幂等），而不是 500。"""
+    from sqlalchemy.orm import Session
+
+    admin = admin_headers(client)
+    t = create_tenant(client, admin, "poldup", "leader_poldup")
+    h = login(client, "leader_poldup", "leader-pass1")
+    node = create_member(client, h, "poldup_a")["node_id"]
+    r = client.post(
+        "/api/v1/accounts",
+        json={"member_node_id": node, "broker": "BrokerDup", "account_no": "90001", "master_account": "M-Dup"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    key = client.post(f"/api/v1/tenants/{t['id']}/api-credentials", headers=admin).json()["key"]
+    hk = {"X-API-Key": key}
+    payload = {
+        "period": PERIOD,
+        "broker": "BrokerDup",
+        "master_account": "M-Dup",
+        "external_ref": "mt5:BrokerDup:M-Dup:2026-12",
+        "items": [{"investor_account": "90001", "net_profit": "5000", "performance_fee": "1000", "hwm_flag": True}],
+    }
+    r = client.post("/api/v1/connector/settlements", json=payload, headers=hk)
+    assert r.status_code == 200 and r.json()["duplicate"] is False, r.text
+
+    real_scalar = Session.scalar
+    state = {"faked": 0}
+
+    def fake_scalar(self, statement, *a, **kw):
+        s = str(statement)
+        if state["faked"] == 0 and "settlements.external_ref" in s:
+            state["faked"] = 1
+            return None  # 模拟「查重时还没有」的并发窗口
+        return real_scalar(self, statement, *a, **kw)
+
+    monkeypatch.setattr(Session, "scalar", fake_scalar)
+    r = client.post("/api/v1/connector/settlements", json=payload, headers=hk)
+    assert r.status_code == 200, r.text
+    assert r.json()["duplicate"] is True and state["faked"] == 1
+
+
+def test_concurrent_create_tenant_returns_409(client, monkeypatch):
+    """并发创建同名租户：前置查重漏过时由唯一约束兜底，返回 409 而不是 500。"""
+    from sqlalchemy.orm import Session
+
+    admin = admin_headers(client)
+    create_tenant(client, admin, "polct", "leader_polct")
+
+    real_scalar = Session.scalar
+    state = {"n": 0}
+
+    def fake_scalar(self, statement, *a, **kw):
+        s = str(statement)
+        if state["n"] < 2 and ("tenants.code" in s or "users.username" in s):
+            state["n"] += 1
+            return None
+        return real_scalar(self, statement, *a, **kw)
+
+    monkeypatch.setattr(Session, "scalar", fake_scalar)
+    r = client.post(
+        "/api/v1/tenants",
+        json={"name": "重复团队", "code": "polct", "leader_username": "leader_polct", "leader_password": "good-pass1"},
+        headers=admin,
+    )
+    assert r.status_code == 409, r.text
+    assert state["n"] == 2
+
+
+def test_risk_scan_and_clusters_treat_trc20_case_sensitive(client):
+    """TRC20 地址大小写敏感：仅大小写不同的两个 TRC20 地址不是同一地址（不能按 .lower() 误判同源）。"""
+    admin = admin_headers(client)
+    t = create_tenant(client, admin, "poltrc", "leader_poltrc")
+    h = login(client, "leader_poltrc", "leader-pass1")
+    a = create_member(client, h, "poltrc_a")["node_id"]
+    _bind(client, h, t["leader_node_id"], "T" + "A" * 33, "TRC20")
+    _bind(client, h, a, "T" + "a" * 33, "TRC20")
+
+    r = client.post("/api/v1/platform/risk/scan", headers=admin)
+    assert r.status_code == 200, r.text
+    clusters = client.get("/api/v1/platform/risk/clusters", headers=admin).json()
+    shared = [c for c in clusters["clusters"] if c["kind"] == "shared_address"]
+    assert shared == [], shared
+
+
+def test_platform_rules_template_structure_validated(client):
+    """平台模板写入前校验结构：非对象/非数字/未知字段/合计超 90% → 400，而不是等到租户校验/计算时 500。"""
+    admin = admin_headers(client)
+    bad_cases = [
+        {"grade_rates": "not-a-dict"},
+        {"grade_rates": {"1": "abc"}},
+        {"grade_rates": {"99": "0.01"}},
+        {"grade_rates": {"1": "0.50", "2": "0.50"}},
+        {"unknown_key": 1},
+        {"matching_enabled": "yes"},
+        {"payout_cap": "1.5"},
+        {"tier_rules": {"Silver": "bad"}},
+    ]
+    for cfg in bad_cases:
+        r = client.put("/api/v1/platform/rules", json={"config": cfg}, headers=admin)
+        assert r.status_code == 400, (cfg, r.status_code, r.text)
+
+    r = client.put("/api/v1/platform/rules", json={"config": {"matching_rate": "0.08"}}, headers=admin)
+    assert r.status_code == 200, r.text
+
+
+def test_login_failures_dict_is_bounded(monkeypatch):
+    """登录失败计数有容量上限：大量随机用户名失败不会让进程内 dict 无限增长。"""
+    from app.routers import auth as auth_mod
+
+    auth_mod.reset_login_limits()
+    monkeypatch.setattr(auth_mod, "_LOGIN_FAILURES_MAX_KEYS", 50)
+    for i in range(200):
+        auth_mod._record_failure(f"user{i}|1.2.3.4", 1_000_000.0)
+    assert len(auth_mod._login_failures) <= 50
+    auth_mod.reset_login_limits()
+
+
+def test_report_and_cancel_take_per_batch_lock(client, monkeypatch):
+    """report_item 与 cancel_batch 取同一把批次级 advisory 锁（串行化「取消 vs 上报」的反向竞态）。"""
+    import app.routers.payouts as payouts_mod
+
+    calls = []
+    real_lock = payouts_mod.advisory_xact_lock
+
+    def spy(db, scope, *parts):
+        calls.append((scope, *parts))
+        return real_lock(db, scope, *parts)
+
+    monkeypatch.setattr(payouts_mod, "advisory_xact_lock", spy)
+
+    admin, t, h, a, b = _setup_chain(client, "polck")
+    _bind(client, h, t["leader_node_id"], EVM_A, "BEP20")
+    _bind(client, h, a, EVM_B, "BEP20")
+    batch = client.post("/api/v1/payouts/batches", json={"period": PERIOD, "channel": "hot_wallet"}, headers=h).json()
+    detail = client.get(f"/api/v1/payouts/batches/{batch['id']}", headers=h).json()
+    calls.clear()
+    r = client.post(
+        f"/api/v1/payouts/batches/{batch['id']}/report",
+        json={"item_id": detail["items"][0]["id"], "tx_hash": "0x" + "cd" * 32},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    assert ("payout_batch_item", t["id"], batch["id"]) in calls
+
+    # cancel 同样取锁（另起租户，避免同周期草稿批次冲突）
+    admin2, t2, h2, a2, b2 = _setup_chain(client, "polck2")
+    _bind(client, h2, t2["leader_node_id"], "0x" + "11" * 20, "BEP20")
+    batch2 = client.post("/api/v1/payouts/batches", json={"period": PERIOD, "channel": "manual"}, headers=h2).json()
+    calls.clear()
+    r = client.post(f"/api/v1/payouts/batches/{batch2['id']}/cancel", headers=h2)
+    assert r.status_code == 200, r.text
+    assert ("payout_batch_item", t2["id"], batch2["id"]) in calls

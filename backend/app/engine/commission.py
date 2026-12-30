@@ -384,11 +384,14 @@ def compute_period(db: Session, tenant_id: int, period: str, actor_user_id: int 
     for (node_id, broker), fee in fee_groups.items():
         chain = ancestor_chain(nodes, node_id, max_depth=chain_depth)
         if cfg.get("dynamic_compression", False):
+            # 动态压缩：不活跃（无活跃直推）的节点跳过，后面的节点顶上并重新编号（L1、L2… 连续），
+            # 而不是保留原代数留下空档
             chain = [
                 (nid, g)
                 for nid, g in chain
                 if nodes[nid].status == "active" and active_directs.get(nid, 0) > 0
             ][:chain_depth]
+            chain = [(nid, i + 1) for i, (nid, _g) in enumerate(chain)]
         # 根据 tier 扩展 max_depth 和 rates
         for e in compute_grade_with_tier(fee, chain, active_directs, cfg, nodes, tier_extra_rates, tier_extra_gates, tier_rules):
             grade_entries.append(
