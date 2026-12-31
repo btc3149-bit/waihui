@@ -23,12 +23,12 @@
         </template>
       </el-table-column>
       <el-table-column label="套餐" width="110">
-        <template #default="{ row }">{{ row.billing_plan }}</template>
+        <template #default="{ row }">{{ planLabel(row.billing_plan) }}</template>
       </el-table-column>
       <el-table-column label="配额（推广员 / 节点）" width="170">
         <template #default="{ row }">{{ row.max_members }} / {{ row.max_nodes }}</template>
       </el-table-column>
-      <el-table-column prop="created_at" label="创建时间" width="220" />
+      <el-table-column label="创建时间" width="160"><template #default="{ row }">{{ fmtTime(row.created_at) }}</template></el-table-column>
       <el-table-column label="操作" width="420">
         <template #default="{ row }">
           <el-button size="small" :type="row.status === 'active' ? 'warning' : 'success'" @click="toggle(row)">
@@ -143,6 +143,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api, { errMsg } from '../../api'
+import { fmtTime, planLabel } from '../../store'
 import { passwordError } from '../../password'
 
 const rows = ref([])

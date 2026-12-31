@@ -49,7 +49,7 @@ const gradeRows = computed(() => {
   return Object.keys(cfg.value.grade_rates).map((k) => ({
     gen: 'L' + k,
     rate: (Number(cfg.value.grade_rates[k]) * 100).toFixed(0) + '%',
-    gate: '≥ ' + cfg.value.grade_gates[k],
+    gate: '≥ ' + (cfg.value.grade_gates ? cfg.value.grade_gates[k] ?? '—' : '—'),
   }))
 })
 

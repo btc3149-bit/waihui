@@ -95,8 +95,10 @@
       <el-table-column prop="period" label="周期" width="100" />
       <el-table-column prop="broker" label="券商" width="130" />
       <el-table-column prop="master_account" label="master 账户" />
-      <el-table-column prop="source" label="来源" width="90" />
-      <el-table-column prop="created_at" label="导入时间" width="220" />
+      <el-table-column label="来源" width="110">
+        <template #default="{ row }">{{ sourceLabel(row.source) }}</template>
+      </el-table-column>
+      <el-table-column label="导入时间" width="160"><template #default="{ row }">{{ fmtTime(row.created_at) }}</template></el-table-column>
     </el-table>
   </el-card>
 </template>
@@ -105,7 +107,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../../api'
-import { currentPeriod, fmt } from '../../store'
+import { currentPeriod, fmt, fmtTime } from '../../store'
 
 const period = ref(currentPeriod())
 const broker = ref('BrokerA')
@@ -123,6 +125,9 @@ const computing = ref(false)
 
 function addItem() {
   items.value.push({ investor_account: '', member_username: '', net_profit: '0', performance_fee: '0', hwm_flag: false })
+}
+function sourceLabel(s) {
+  return { manual: '手工录入', csv: 'CSV 导入', mt5: 'MT5 connector', pamm_api: 'PAMM API' }[s] || s || '—'
 }
 function addAdjustment() {
   adjustments.value.push({ member_username: '', type: 'withdrawal_reversal', amount: '0', related_period: '', note: '' })

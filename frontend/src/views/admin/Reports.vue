@@ -45,7 +45,9 @@
     <h4 style="margin-top: 16px">租户用量（计费留位）</h4>
     <el-table :data="usage" size="small" stripe>
       <el-table-column prop="tenant_code" label="租户" width="160" />
-      <el-table-column prop="billing_plan" label="套餐" width="110" />
+      <el-table-column label="套餐" width="110">
+        <template #default="{ row }">{{ planLabel(row.billing_plan) }}</template>
+      </el-table-column>
       <el-table-column label="推广员（已用 / 配额）">
         <template #default="{ row }">{{ row.members.used }} / {{ row.members.quota }}</template>
       </el-table-column>
@@ -60,7 +62,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../../api'
-import { fmt } from '../../store'
+import { fmt, planLabel } from '../../store'
 
 const period = ref('')
 const loading = ref(false)

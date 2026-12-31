@@ -79,7 +79,7 @@ $env:ADMIN_USERNAME="admin"; $env:ADMIN_PASSWORD="你的超管密码"
 python -m app.seed            # 建表 + 创建平台超管
 python -m app.migrate_rls     # 建 forex_app 角色 + 19 张表 RLS 策略（共 20 条策略，可重复执行）
 
-python -m pytest -q           # 期望 110 passed
+python -m pytest -q           # 期望 119 passed
 ```
 
 > 如果 `FOREX_APP_PASSWORD` 设置了，`migrate_rls` 会用它设置 `forex_app` 的密码：
@@ -90,7 +90,7 @@ python -m pytest -q           # 期望 110 passed
 
 ```powershell
 uvicorn app.main:app --host 127.0.0.1 --port 8000
-# 打开 http://127.0.0.1:8000/docs （Swagger）或 /login（前端已构建时）
+# 打开 http://127.0.0.1:8000/docs （Swagger；仅 APP_ENV=dev 或 DOCS_ENABLED=1 时开启，生产默认关闭）或 /login（前端已构建时）
 ```
 
 ## 5. 前端

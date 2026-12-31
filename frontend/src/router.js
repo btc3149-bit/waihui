@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { auth, homeFor } from './store'
+import { auth, clearAuth, homeFor } from './store'
 import AppLayout from './views/AppLayout.vue'
 import Login from './views/Login.vue'
 
@@ -36,10 +36,34 @@ const router = createRouter({ history: createWebHistory(), routes })
 
 router.beforeEach((to) => {
   if (to.meta.public) return true
-  if (!auth.token) return '/login'
+  // token 缺失或本地登录态损坏（角色未知）一律清掉回登录页，避免无限重定向
+  if (!auth.token || homeFor(auth.role) === '/login') {
+    clearAuth()
+    return '/login'
+  }
   if (to.path === '/') return homeFor(auth.role)
   if (to.meta.roles && !to.meta.roles.includes(auth.role)) return homeFor(auth.role)
   return true
+})
+
+// 发版后旧页面按需加载旧 hash 的 chunk 会失败：10 秒内刷新一次拿新 index.html，避免白屏
+router.onError((error, to) => {
+  const msg = String((error && error.message) || '')
+  if (!/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(msg)) return
+  let last = 0
+  try {
+    last = Number(sessionStorage.getItem('fx_chunk_reload_at') || 0)
+  } catch (e) {
+    /* ignore */
+  }
+  if (Date.now() - last > 10000) {
+    try {
+      sessionStorage.setItem('fx_chunk_reload_at', String(Date.now()))
+    } catch (e) {
+      /* ignore */
+    }
+    location.assign(to && to.fullPath ? to.fullPath : '/')
+  }
 })
 
 export default router

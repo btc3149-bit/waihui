@@ -103,3 +103,59 @@ body {
   font-weight: 600;
   margin-top: 6px;
 }
+
+/* 弹窗不超过视口宽度（Element Plus 默认按固定 px 宽，窄屏会溢出） */
+.el-dialog {
+  max-width: calc(100vw - 24px);
+}
+.el-message-box {
+  max-width: calc(100vw - 24px);
+}
+/* 工具条里的固定宽度输入框在窄屏下可以收缩 */
+.period-bar > .el-input,
+.period-bar > .el-select {
+  max-width: 100%;
+}
+
+/* 窄屏（手机）适配：侧边栏折为顶部横向菜单，表格内部横向滚动 */
+@media (max-width: 768px) {
+  .layout {
+    flex-direction: column;
+  }
+  .layout > .aside {
+    width: 100% !important;
+    height: auto;
+  }
+  .aside .brand {
+    height: 40px;
+    line-height: 40px;
+  }
+  .aside .el-menu {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .aside .el-menu-item {
+    height: 36px;
+    line-height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .header {
+    height: auto;
+    padding: 8px 10px;
+  }
+  .el-main {
+    padding: 10px;
+  }
+  .el-card__body {
+    padding: 12px;
+  }
+  .bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .stat .value {
+    font-size: 18px;
+    overflow-wrap: anywhere;
+  }
+}

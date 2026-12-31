@@ -15,8 +15,9 @@ def check_period(v: str) -> str:
 
 
 class LoginIn(BaseModel):
-    username: str
-    password: str
+    # 登录入参也要限长：超长用户名会进入防爆破计数表的 key，且避免超大口令白跑 PBKDF2
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=128)
 
 
 class ChangePasswordIn(BaseModel):
@@ -107,8 +108,8 @@ class ConnectorPushIn(BaseModel):
     broker: str = Field(min_length=1, max_length=64)
     master_account: str = Field(default="", max_length=64)
     external_ref: str | None = Field(default=None, max_length=128)
-    items: list[ConnectorItemIn] = []
-    adjustments: list[AdjustmentIn] = []
+    items: list[ConnectorItemIn] = Field(default_factory=list, max_length=5000)
+    adjustments: list[AdjustmentIn] = Field(default_factory=list, max_length=5000)
 
     @field_validator("period")
     @classmethod
@@ -121,8 +122,8 @@ class SettlementImportIn(BaseModel):
     broker: str = Field(min_length=1, max_length=64)
     master_account: str = Field(default="", max_length=64)
     source: Literal["manual", "csv", "mt5", "pamm_api"] = "manual"
-    items: list[SettlementItemIn] = []
-    adjustments: list[AdjustmentIn] = []
+    items: list[SettlementItemIn] = Field(default_factory=list, max_length=5000)
+    adjustments: list[AdjustmentIn] = Field(default_factory=list, max_length=5000)
 
     @field_validator("period")
     @classmethod
@@ -134,7 +135,8 @@ class CsvImportIn(BaseModel):
     period: str
     broker: str = Field(min_length=1, max_length=64)
     master_account: str = Field(default="", max_length=64)
-    csv: str
+    # 2M 字符上限（约 2~6 MB）作为请求体上限之外的第二道防线
+    csv: str = Field(max_length=2_000_000)
 
     @field_validator("period")
     @classmethod

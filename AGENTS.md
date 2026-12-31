@@ -25,8 +25,8 @@
 - `docs/` 方案文档（v1 历史、v2 拍板稿）
 - `backend/app/` 应用代码
 - `backend/migrations/` SQL 迁移（RLS）
-- `backend/tests/` 测试（110 项）
-- `scripts/` 备份/恢复脚本（backup.sh / restore.sh）；部署说明在 `docs/部署文档.md`
+- `backend/tests/` 测试（119 项）
+- `scripts/` 备份/恢复脚本（backup.sh / restore.sh / local-backup.ps1）；部署说明在 `docs/部署文档.md`；上线检查清单 `docs/上线检查清单.md`
 - `frontend/` 前端（Vue3 + Element Plus + Vite；三端按角色切换）
 - `connector/` MT5 只读 connector（Windows VPS 专用；解析器与推送客户端跨平台可测）
 - `wallet_signer/` 热钱包本地签名器（团队长本机运行；私钥只从环境变量/终端读，永不进服务器、不进文件）
@@ -42,7 +42,7 @@
 - 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
 - 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
-- 测试：`cd backend && python -m pytest -q`（110 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项）。
+- 测试：`cd backend && python -m pytest -q`（119 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项）。
 
 ## 四期约定（运营加固）
 
@@ -78,3 +78,13 @@
 - 应用连接配 `DATABASE_APP_URL=postgresql+psycopg2://forex_app:<FOREX_APP_PASSWORD>@host/db`（本机 `backend/.env` 已配）；未配时两个引擎都用 superuser，RLS 测试自动跳过。
 - `get_db_with_tenant`（deps.py）在每条请求开始时 `SET LOCAL app.tenant_id`；超管路由用 `get_admin_db`（不设 tenant_id，绕过 RLS）。
 - `tenant_api_credentials` 不启用 RLS（connector 认证表，查询时还没设租户上下文）。
+
+## 上线加固约定
+
+- 生产启动自检（`config.py`）：非开发环境必须显式 `DATABASE_URL`、`DATABASE_APP_URL`（缺了 RLS 静默失效）、`JWT_SECRET`、合法 Fernet `PAYOUT_ENC_KEY`；不满足直接 `RuntimeError` 启动失败。
+- API 文档：`APP_ENV` 非 dev/development/local/test 时默认关闭 `/docs` `/redoc` `/openapi.json`（SPA fallback 对其 404），显式 `DOCS_ENABLED=1` 才开。
+- 请求体上限 `MAX_BODY_BYTES`（默认 5 MiB）：`Content-Length` 超限或 chunked 实际字节超限 → 413 `{"detail":"请求体过大"}`。
+- 安全响应头：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`；`/api/*` 加 `Cache-Control: no-store`；HTTPS（含 `X-Forwarded-Proto=https`）加 HSTS；未捕获异常只回 `{"detail":"服务器内部错误"}`，堆栈只写服务端日志。
+- 输入边界：登录用户名 ≤64、口令 ≤128；CSV 导入 ≤2MB；结算单/connector 推送 `items`/`adjustments` ≤5000 条。
+- `seed`：显式 `ADMIN_PASSWORD` 一律校验强度（≥8 且字母+数字）；非开发环境不回落默认口令。
+- 本机备份：`scripts/local-backup.ps1`（每日计划任务 `ForexBackup`；口令只在 `C:/Users/<user>/.capy/work/updusk_backup_pass.txt` 与用户环境变量 `BACKUP_PASSPHRASE`，不入库不打印；rclone remote `r2updusk` 存在时自动上传 R2）。

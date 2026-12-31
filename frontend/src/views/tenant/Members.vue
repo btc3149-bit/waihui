@@ -45,7 +45,7 @@
 
     <h4 style="margin-top: 16px">晋级历史</h4>
     <el-table :data="tierHistory" v-loading="loading" stripe size="small">
-      <el-table-column prop="created_at" label="时间" width="210" />
+      <el-table-column label="时间" width="160"><template #default="{ row }">{{ fmtTime(row.created_at) }}</template></el-table-column>
       <el-table-column prop="username" label="成员" width="160" />
       <el-table-column label="变化" width="180">
         <template #default="{ row }">{{ row.from_tier }} → {{ row.to_tier }}</template>
@@ -90,7 +90,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../../api'
-import { auth, fmt } from '../../store'
+import { auth, fmt, fmtTime } from '../../store'
 import { passwordError } from '../../password'
 
 const tree = ref([])

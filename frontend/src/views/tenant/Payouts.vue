@@ -26,7 +26,7 @@
       <el-descriptions-item label="当前生效地址">{{ addr.active_address || '未绑定' }}</el-descriptions-item>
       <el-descriptions-item label="链">{{ addr.chain }}</el-descriptions-item>
       <el-descriptions-item label="待生效地址">{{ addr.pending_address || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="生效时间">{{ addr.pending_effective_at || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="生效时间">{{ fmtTime(addr.pending_effective_at) }}</el-descriptions-item>
     </el-descriptions>
     <div class="period-bar" v-if="addrNode">
       <el-input v-model="newAddr" placeholder="新的 USDT 收款地址" style="width: 380px" />
@@ -79,7 +79,7 @@
           <el-tag :type="row.status === 'executed' ? 'success' : row.status === 'cancelled' ? 'info' : 'warning'" size="small">{{ statusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="created_at" label="创建时间" width="220" />
+      <el-table-column label="创建时间" width="160"><template #default="{ row }">{{ fmtTime(row.created_at) }}</template></el-table-column>
       <el-table-column label="操作" width="320">
         <template #default="{ row }">
           <el-button size="small" link @click="showDetail(row)">明细</el-button>
@@ -159,7 +159,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api, { errMsg } from '../../api'
-import { currentPeriod, fmt } from '../../store'
+import { currentPeriod, fmt, fmtTime } from '../../store'
 
 const period = ref(currentPeriod())
 const channel = ref('manual')

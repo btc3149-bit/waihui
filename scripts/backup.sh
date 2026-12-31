@@ -47,8 +47,19 @@ if [ -n "${R2_REMOTE:-}" ]; then
   fi
 fi
 
-# 保留策略（纯 bash 遍历，按文件名里的日期排序）
-python3 - "$BACKUP_DIR" <<'PY'
+# 保留策略（按文件名里的日期排序）；Windows Git Bash 下 python3 可能是应用商店占位符，自动回退到 python
+PY_BIN=""
+for cand in python3 python; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys' >/dev/null 2>&1; then
+    PY_BIN="$cand"
+    break
+  fi
+done
+if [ -z "$PY_BIN" ]; then
+  echo "[backup] 未找到可用的 python，跳过保留策略清理（备份已生成，请手动清理旧备份）" >&2
+  exit 0
+fi
+"$PY_BIN" - "$BACKUP_DIR" <<'PY'
 import os, sys
 from datetime import datetime
 

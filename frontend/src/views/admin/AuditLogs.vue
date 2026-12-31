@@ -7,7 +7,7 @@
     </div>
     <el-table :data="rows" v-loading="loading" stripe size="small">
       <el-table-column prop="id" label="ID" width="70" />
-      <el-table-column prop="created_at" label="时间" width="215" />
+      <el-table-column label="时间" width="160"><template #default="{ row }">{{ fmtTime(row.created_at) }}</template></el-table-column>
       <el-table-column prop="tenant_id" label="租户ID" width="80" />
       <el-table-column prop="actor_username" label="操作人" width="110" />
       <el-table-column prop="action" label="动作" width="220" />
@@ -20,6 +20,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../../api'
+import { fmtTime } from '../../store'
 
 const tenantId = ref('')
 const action = ref('')

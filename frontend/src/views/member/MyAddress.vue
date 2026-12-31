@@ -6,7 +6,7 @@
       <el-descriptions-item label="当前生效地址">{{ addr.active_address || '未绑定' }}</el-descriptions-item>
       <el-descriptions-item label="链">{{ addr.chain }}</el-descriptions-item>
       <el-descriptions-item label="待生效地址">{{ addr.pending_address || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="生效时间">{{ addr.pending_effective_at || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="生效时间">{{ fmtTime(addr.pending_effective_at) }}</el-descriptions-item>
     </el-descriptions>
     <div class="period-bar" v-if="nodeId">
       <el-input v-model="address" placeholder="USDT 收款地址" style="width: 380px" />
@@ -24,6 +24,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../../api'
+import { fmtTime } from '../../store'
 
 const nodeId = ref(null)
 const addr = ref(null)

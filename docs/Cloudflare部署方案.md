@@ -11,7 +11,8 @@
 - 目标（本方案）：把前端静态、DNS/TLS/CDN、公网入口、限流这些「边缘活」全部交给 Cloudflare Free 套餐；
   VPS 只跑数据与逻辑（Postgres + uvicorn），配置要求降到 **1C2G 起步**、可以没有公网 IP（NAT VPS 即可），从而少花钱。
 - 硬要求：**整个项目的性能不能降低**（见 §4 逐项分析）。
-- **当前状态（2026-12-30）**：已按本方案上线 `https://updusk.com`；origin 暂为本机 Windows（登录自启任务 `ForexDockerPg` → `ForexLocalServer` → `ForexCloudflared`），VPS 到位后按 §7 用 `docker compose` 接管，Cloudflare 侧无需改动。
+- **当前状态（2026-12-30，2026-12-31 上线前加固）**：已按本方案上线 `https://updusk.com`；origin 暂为本机 Windows（登录自启任务 `ForexDockerPg` → `ForexLocalServer` → `ForexCloudflared`），VPS 到位后按 §7 用 `docker compose` 接管，Cloudflare 侧无需改动。
+  2026-12-31 加固：Worker 部署安全响应头（静态资源 4 项安全头 + API 路径 5 项安全头）、zone 开启 HSTS、本机每日自动加密备份 `ForexBackup` 落地并完成恢复演练（见 §8）；**R2 异地备份待糯糯在后台建 R2 API Token**（见 §8 末）。
 
 ## 2. 架构
 
@@ -88,13 +89,17 @@ Worker 代理是流式透传（不缓冲重写 body），不会把响应变慢�
 |---|---|
 | 区域 | `updusk.com`，状态 active，Free Website；NS `betty/damian.ns.cloudflare.com` |
 | DNS | `updusk.com`、`www.updusk.com` 橙云（走 Worker）；`api.updusk.com` CNAME → `<tunnel-id>.cfargotunnel.com`（橙云，走隧道） |
-| Worker | `waihui-web`：Workers Static Assets（`frontend/dist`）+ `/api/*`、`/health`、`/docs`、`/openapi.json` 代理到 `https://api.updusk.com`；路由 `updusk.com/*` 与 `www.updusk.com/*`；`/api/*` 不缓存 |
+| Worker | `waihui-web`：Workers Static Assets（`frontend/dist`）+ `/api/*`、`/health`、`/docs`、`/openapi.json` 代理到 `https://api.updusk.com`；路由 `updusk.com/*` 与 `www.updusk.com/*`；`/api/*` 不缓存。`run_worker_first` 只列 API/文档路径（静态资源由资产层直出、不占 Worker 请求额度），所以安全头分两层：**静态响应**由 `frontend/public/_headers` 下发 `X-Content-Type-Options: nosniff` / `X-Frame-Options: DENY` / `Referrer-Policy: strict-origin-when-cross-origin` / `Permissions-Policy`；**Worker 处理的路径**（API、/health、/docs、/openapi.json）由 `cloudflare/worker.js` 的 `harden()` 追加同样 4 项 + `Cross-Origin-Opener-Policy: same-origin`（其中 `text/html` 响应再追加 `Content-Security-Policy`，目前只命中 `/docs` 文档页） |
 | 隧道 | `waihui-vps`（远端管理配置）：ingress `api.updusk.com` → `http://localhost:8000`，兜底 `http_status:404`；VPS 用 `CLOUDFLARE_TUNNEL_TOKEN` 连接 |
-| 区域设置 | Always Use HTTPS = on；Min TLS = 1.2；SSL/TLS 模式 = Full (strict)；Brotli / HTTP3 / TLS1.3 已开；**Browser Integrity Check = off**（它按浏览器签名拦 `Python-urllib` 默认 UA：MT5 connector / wallet_signer 会收到 403 error 1010，已实测并关闭） |
-| 限流 | 规则 `waihui-login-rate-limit`（phase `http_ratelimit`）：`POST /api/v1/auth/login` 按 `ip.src` 每 **10 秒 5 次** → block 10 秒（Free 套餐只允许 period=10 / mitigation=10）；与应用的用户名锁定互补 |
-| R2 | 桶 `updusk-backups`（备份加密文件） |
+| 区域设置 | Always Use HTTPS = on；Min TLS = 1.2；SSL/TLS 模式 = Full (strict)；Brotli / HTTP3 / TLS1.3 已开；**Browser Integrity Check = off**（它按浏览器签名拦 `Python-urllib` 默认 UA：MT5 connector / wallet_signer 会收到 403 error 1010，已实测并关闭）；**HSTS = on**（`security_header.strict_transport_security`：`max_age=15552000`（180 天）、`include_subdomains=true`、`preload=false`、`nosniff=true` → 响应带 `Strict-Transport-Security: max-age=15552000; includeSubDomains`） |
+| 限流 | 规则 `waihui-login-rate-limit`（phase `http_ratelimit`，kind zone，enabled）：`POST /api/v1/auth/login` 每 **10 秒 5 次** → block 10 秒（Free 套餐只允许 period=10 / mitigation=10；characteristics 为 `ip.src` + `cf.colo.id`——Free 套餐要求带 colo 维度，效果仍是按客户端 IP）；与应用的用户名锁定互补。实测同一 IP 连续第 6 次起返回 429 |
+| API 文档 | 生产环境（`APP_ENV=production` 且未设 `DOCS_ENABLED=1`）后端默认关闭 `/docs`、`/redoc`、`/openapi.json`（返回 404）；Worker 仍保留这三条代理路由，后端 404 原样透传。临时需要 Swagger 时在 `backend/.env` 设 `DOCS_ENABLED=1` 并重启服务（用完去掉） |
+| R2 | 桶 `updusk-backups` 已存在（2026-12-30 建）；**R2 API Token 尚未创建**（现有本机 rclone 的 `r2:` remote 属于另一个账号，访问本桶 403，不可复用），详见 §8 末 |
 
 > 管理工作 token 只存本机，不入库；所有改动都可以用 Cloudflare API 复现（控制台同样可改）。
+>
+> **安全头说明（实测 2026-12-31）**：`https://updusk.com/`、`/assets/*`、SPA 深链返回 `X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy` 与 `Strict-Transport-Security`（来自 `_headers` + zone HSTS）；`/health`、`/api/*` 另带 `Cross-Origin-Opener-Policy: same-origin` 和 `Permissions-Policy: ..., payment=()`（来自 Worker）。`frontend/public/_headers` 在 Workers Static Assets 下**对静态资源生效**（需随 `wrangler deploy` 一起上传 `dist/_headers`），但对 Worker 代理路径不生效——两边都配，互为兜底。
+> **可选 CSP**：SPA 的 `index.html` 由资产层直出、不经 Worker，目前没有 CSP。要加的话在 `frontend/public/_headers` 的 `/*` 块补 `Cross-Origin-Opener-Policy: same-origin` 与 `Content-Security-Policy`（值可直接用 `cloudflare/worker.js` 里 `HTML_CSP`），然后 `npm run build` + `wrangler deploy`，并用真浏览器回归登录页（Vue/Element Plus 需要 `style-src 'unsafe-inline'`）。
 
 ## 6. VPS 要求
 
@@ -159,27 +164,51 @@ docker compose up -d --build      # 升级（git pull 后）
 docker compose logs -f cloudflared
 ```
 
-## 8. 备份到 R2（可选但推荐）
+## 8. 备份（本机已自动落地；R2 异地待建 token）
+
+### 8.1 当前 origin = 本机 Windows（已落地，2026-12-31）
+
+- 脚本 [`scripts/local-backup.ps1`](../scripts/local-backup.ps1)（复用 `scripts/backup.sh`：`docker exec forex-pg pg_dump -Fc` → openssl AES-256-CBC/PBKDF2 加密 → `<repo>/backups/forex-YYYYMMDD-HHMMSS.dump.enc` → 保留策略 日 7 / 周 4 / 月 6）：
+  - `run` 立即备份（默认）
+  - `status` 查看备份文件、计划任务、口令来源、日志位置
+  - `install-task` / `remove-task` 注册/删除计划任务 `ForexBackup`
+  - `restore-test` 恢复演练：把最新备份（或 `-BackupFile` 指定）恢复到临时库 `forex_restore_test`，与生产库逐项核对行数后**自动删除临时库**（绝不碰生产库 `forex`）
+- 计划任务 `ForexBackup`：每日 **03:15**，`StartWhenAvailable`（关机/睡眠错过则下次开机或登录后补跑），限时 15 分钟，隐藏窗口。
+- 备份口令：用户环境变量 `BACKUP_PASSPHRASE` 优先，其次 `%USERPROFILE%\.capy\work\updusk_backup_pass.txt`（仅当前用户可读，不入库）。**丢失口令即备份无法解密——请另外抄一份到密码管理器。**
+- 日志：`%USERPROFILE%\.capy\work\updusk_backup.log`（超过 1MB 自动轮转为 `.old`）。
+- 2026-12-31 实测：手动 `run` 成功（`backups/forex-20261231-091502.dump.enc`，108 KB）；`Start-ScheduledTask -TaskName ForexBackup` 触发成功（`LastTaskResult=0`）；恢复演练 9 项计数全部一致（public 表 21 / tenants 1 / users 5 / member_nodes 4 / settlements 1 / settlement_items 3 / commission_entries 5 / period_summaries 1 / audit_logs 19）后临时库已删除（残留 0）。
+- VPS 接管后：按 §8.2 用 cron；本机任务可 `local-backup.ps1 remove-task` 停用。
+
+### 8.2 VPS（docker compose）备份与 R2
 
 - R2 桶：`updusk-backups`（Cloudflare 账号内；加密文件放 `updusk-backups/forex/`）。
 - 上传用 rclone（S3 API）。先在 Cloudflare 后台 R2 → Manage R2 API Tokens 建一个 Object Read & Write
   token（得到 Access Key ID / Secret Access Key，只存 VPS 的 rclone 配置，不入库），然后：
 
 ```bash
-# VPS 上装 rclone 并配置 remote（名称示例：r2）
+# VPS 上装 rclone 并配置 remote（名称示例：r2updusk，与 Windows 本机约定同名）
 rclone config        # New remote → s3 → provider Cloudflare → 填 access_key_id / secret_access_key
                      # endpoint = https://<account_id>.r2.cloudflarestorage.com
 
 # 手动跑一遍（R2_REMOTE 非空且装了 rclone 时，backup.sh 在自检通过后自动上传）
 BACKUP_PASSPHRASE='<备份口令>' PG_CONTAINER=forex-db BACKUP_DIR=/var/backups/forex \
-  R2_REMOTE=r2:updusk-backups/forex scripts/backup.sh
+  R2_REMOTE=r2updusk:updusk-backups/forex scripts/backup.sh
 
 # cron（每天 03:15；口令放密码管理器，别和备份放一起）
-15 3 * * * cd /opt/forex && BACKUP_PASSPHRASE='<口令>' PG_CONTAINER=forex-db BACKUP_DIR=/var/backups/forex R2_REMOTE=r2:updusk-backups/forex scripts/backup.sh >> /var/log/forex-backup.log 2>&1
+15 3 * * * cd /opt/forex && BACKUP_PASSPHRASE='<口令>' PG_CONTAINER=forex-db BACKUP_DIR=/var/backups/forex R2_REMOTE=r2updusk:updusk-backups/forex scripts/backup.sh >> /var/log/forex-backup.log 2>&1
 ```
 
 - 恢复步骤同 `部署文档.md` §4（`scripts/restore.sh`），下载 R2 里的 `.dump.enc` 再恢复。
 - 不设 `R2_REMOTE` 或没装 rclone 时脚本会跳过上传，只做本地备份。
+
+### 8.3 R2 异地备份现状（待糯糯建 token）
+
+- 桶 `updusk-backups` 已存在（2026-12-30 建，当前为空）。
+- **阻塞点**：该账号下还没有 R2 S3 凭证（Access Key ID / Secret Access Key）。本机 rclone 里已有的 `r2:` remote 的 endpoint 指向**另一个账号**（`e6eae7…`），拿它访问 `updusk-backups` 返回 403 AccessDenied，不可复用；scoped 管理 token `updusk-deploy` 没有创建 R2 token 的权限（API 权限不足），需在 Cloudflare 后台手工创建。
+- 创建步骤：Cloudflare 后台 → **R2 → Manage R2 API Tokens → Create API Token**（权限 Object Read & Write，可限定桶 `updusk-backups`）→ 记下 Access Key ID / Secret Access Key（只填本机 rclone，不写进仓库/文档/聊天）。
+- 本机配置 rclone remote（**名称必须是 `r2updusk`**）：`type=s3`、`provider=Cloudflare`、`endpoint=https://a99e8d93b6ba53f47b6fb5705514bbd2.r2.cloudflarestorage.com`、`region=auto`、`access_key_id` / `secret_access_key` 填上一步的值（用 `rclone config` 交互输入，避免把 secret 留在命令历史里）。
+- 配好后**无需改任何东西**：`scripts/local-backup.ps1 run` 发现 rclone 里存在名为 `r2updusk` 的 remote 时，自动以 `R2_REMOTE=r2updusk:updusk-backups/forex` 调 `backup.sh` 上传（也可用 `-R2Remote` 或环境变量 `FOREX_R2_REMOTE` 显式指定）；上传失败只告警，不影响本地备份判成功。
+- 验证：`rclone ls r2updusk:updusk-backups/forex` 能看到 `forex-*.dump.enc`。
 
 ## 9. 费用（估算）
 
