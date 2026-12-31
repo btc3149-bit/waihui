@@ -1,134 +1,237 @@
 <template>
-  <div v-loading="loading">
-    <el-card v-if="s" style="margin-bottom: 16px">
-      <div class="bar">
-        <el-button size="small" @click="goBack">← 返回</el-button>
-        <div style="flex: 1"></div>
-        <a v-if="s.pamm_url" :href="s.pamm_url" target="_blank" rel="noopener noreferrer" style="text-decoration: none">
-          <el-button type="primary">选择该信号源（前往券商 PAMM ↗）</el-button>
-        </a>
-      </div>
-      <div class="sd-head">
-        <img v-if="s.logo_url" :src="s.logo_url" alt="" class="sd-logo" />
-        <span v-else class="sd-logo sd-logo-fallback">{{ s.name.slice(0, 1) }}</span>
-        <div class="sd-title">
-          <div class="sd-name">{{ s.name }}</div>
-          <div class="sd-tags">
-            <el-tag :type="STATUS_TAG[s.status] || 'info'" size="small" style="margin-right: 6px">{{ STATUS_LABEL[s.status] || s.status }}</el-tag>
-            <el-tag :type="RISK_TAG[s.risk_level]" size="small" effect="plain" style="margin-right: 6px">{{ RISK_LABEL[s.risk_level] || s.risk_level }}</el-tag>
-            <el-tag v-if="s.broker" size="small" type="info" style="margin-right: 6px">{{ s.broker.name }}</el-tag>
-            <el-tag v-for="t in s.tags" :key="t" size="small" style="margin-right: 4px">{{ t }}</el-tag>
-          </div>
-          <div class="muted" style="margin-top: 6px">{{ s.summary || '—' }}</div>
+  <div class="page">
+    <!-- 加载态 -->
+    <template v-if="loading">
+      <div class="sk-block" style="height: 96px"></div>
+      <div class="stat-grid">
+        <div v-for="i in 4" :key="i" class="stat">
+          <div class="sk sk-line" style="width: 46%"></div>
+          <div class="sk" style="width: 64%; height: 22px; margin-top: 10px"></div>
         </div>
       </div>
-    </el-card>
-
-    <template v-if="s">
-      <el-card style="margin-bottom: 16px" header="基本情况">
-        <el-descriptions :column="2" border size="small">
-          <el-descriptions-item label="编号">{{ s.code }}</el-descriptions-item>
-          <el-descriptions-item label="提供方">{{ providerText }}</el-descriptions-item>
-          <el-descriptions-item label="所属券商">
-            <template v-if="s.broker">
-              {{ s.broker.name }}
-              <a v-if="s.broker.website" :href="s.broker.website" target="_blank" rel="noopener noreferrer" style="margin-left: 8px">官网 ↗</a>
-            </template>
-            <span v-else>—</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="master 账户">{{ s.master_account || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="策略类型">{{ s.strategy_type || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="交易品种">
-            <template v-if="s.symbols.length">
-              <el-tag v-for="x in s.symbols" :key="x" size="small" style="margin-right: 4px">{{ x }}</el-tag>
-            </template>
-            <span v-else>—</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="运行起始日">{{ s.start_date || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="最低跟随金额">{{ fmt(s.min_follow_amount) }} USDT</el-descriptions-item>
-          <el-descriptions-item label="费用说明" :span="2">{{ s.fee_note || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="风险等级">{{ RISK_LABEL[s.risk_level] || s.risk_level }}</el-descriptions-item>
-          <el-descriptions-item label="状态">{{ STATUS_LABEL[s.status] || s.status }}</el-descriptions-item>
-          <el-descriptions-item label="详细介绍" :span="2">
-            <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ s.description || '—' }}</div>
-          </el-descriptions-item>
-          <el-descriptions-item label="公告" :span="2">
-            <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ s.notice || '—' }}</div>
-          </el-descriptions-item>
-        </el-descriptions>
-      </el-card>
-
-      <el-card style="margin-bottom: 16px">
-        <template #header>
-          <span>业绩表现</span>
-          <span class="muted" style="margin-left: 10px; font-size: 12px">{{ statsNote }}</span>
-        </template>
-        <template v-if="s.has_stats">
-          <div class="sd-stats">
-            <div v-for="m in metrics" :key="m.label" class="sd-stat">
-              <div class="sd-stat-label">{{ m.label }}</div>
-              <div class="sd-stat-val" :class="m.cls">{{ m.value }}</div>
-            </div>
-          </div>
-          <p v-if="s.stats_source === 'manual'" class="muted" style="margin-top: 10px; font-size: 12px">
-            以上业绩为平台人工录入，仅供参考。
-          </p>
-          <p v-else-if="s.stats_source === 'auto'" class="muted" style="margin-top: 10px; font-size: 12px">
-            业绩由系统按信号源绑定的券商 + master 账户对应的结算流水自动聚合（跨租户），收益率以基准资金 {{ fmt(s.base_capital) }} USDT 为分母，仅供参考。
-          </p>
-
-          <template v-if="curve.length > 1">
-            <h4 style="margin: 18px 0 8px">净值曲线</h4>
-            <div class="curve-wrap">
-              <svg :viewBox="`0 0 ${CHART_W} ${CHART_H}`" preserveAspectRatio="none" class="curve-svg">
-                <line x1="0" :y1="oneY" :x2="CHART_W" :y2="oneY" stroke="#d6dde6" stroke-dasharray="4 4" stroke-width="1" />
-                <polyline :points="polyPoints" fill="none" stroke="#409eff" stroke-width="2" vector-effect="non-scaling-stroke" />
-                <circle v-for="(p, i) in chartPts" :key="i" :cx="p.x" :cy="p.y" r="2.5" fill="#409eff" />
-              </svg>
-              <div class="curve-axis">
-                <span>{{ curve[0].period }}</span>
-                <span>基准 1.0000</span>
-                <span>{{ curve[curve.length - 1].period }}</span>
-              </div>
-            </div>
-            <el-table :data="curve" size="small" border max-height="240" style="margin-top: 8px">
-              <el-table-column prop="period" label="周期" width="100" />
-              <el-table-column label="当期盈亏"><template #default="{ row }">{{ fmt(row.pnl) }}</template></el-table-column>
-              <el-table-column label="当期收益率"><template #default="{ row }"><span :class="retClass(row.return_pct)">{{ pct(row.return_pct) }}</span></template></el-table-column>
-              <el-table-column label="期末净值"><template #default="{ row }">{{ fmt(row.nav) }}</template></el-table-column>
-            </el-table>
-          </template>
-          <p v-else-if="curve.length === 1" class="muted" style="margin-top: 10px; font-size: 12px">
-            目前仅 1 个周期（{{ curve[0].period }}）流水，至少 2 个周期后展示净值曲线。
-          </p>
-        </template>
-        <el-empty v-else description="业绩数据待接入（后续按接入的 MT5/PAMM 结算流水自动计算）" :image-size="60" />
-      </el-card>
+      <div class="sk-block" style="height: 200px"></div>
     </template>
 
-    <el-result v-else-if="!loading" icon="warning" title="信号源不存在或未上架" sub-title="可能已下线，请返回信号源广场查看其他信号源">
-      <template #extra><el-button type="primary" @click="goBack">返回</el-button></template>
-    </el-result>
+    <template v-else-if="s">
+      <!-- 结论区 -->
+      <div class="page-head">
+        <div class="sd-head">
+          <img v-if="s.logo_url" :src="s.logo_url" alt="" class="sd-logo" />
+          <span v-else class="sd-logo sd-logo-fb">{{ initialOf(s.name) }}</span>
+          <div class="sd-headmain">
+            <h1 class="page-title">{{ s.name }}</h1>
+            <div class="sd-tags">
+              <span class="chip" :class="statusChip(s.status)">{{ STATUS_LABEL[s.status] || s.status }}</span>
+              <span class="chip" :class="riskChip(s.risk_level)">{{ RISK_LABEL[s.risk_level] || s.risk_level }}</span>
+              <span v-if="s.broker" class="chip">{{ s.broker.name }}</span>
+              <span v-for="t in s.tags || []" :key="t" class="chip">{{ t }}</span>
+            </div>
+            <p class="page-desc">{{ s.summary || '—' }}</p>
+          </div>
+        </div>
+        <div class="page-actions">
+          <el-button @click="goBack">返回</el-button>
+          <a
+            v-if="s.pamm_url"
+            class="pamm-link"
+            :href="s.pamm_url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <el-button type="primary">
+              选择该信号源（前往券商 PAMM）<AppIcon name="link" :size="14" />
+            </el-button>
+          </a>
+        </div>
+      </div>
+
+      <!-- 关键指标 -->
+      <div v-if="s.has_stats && s.stats" class="stat-grid">
+        <StatTile
+          v-for="t in keyTiles"
+          :key="t.label"
+          :label="t.label"
+          :value="t.value"
+          :hint="t.hint"
+          :tone="t.tone"
+        />
+      </div>
+
+      <!-- 业绩表现 -->
+      <SectionCard title="业绩表现" :desc="statsNote">
+        <template v-if="s.has_stats">
+          <div v-if="detailMetrics.length" class="metric-grid">
+            <div v-for="m in detailMetrics" :key="m.key" class="metric-cell">
+              <div class="metric-label">{{ m.label }}</div>
+              <div class="metric-val num" :class="m.cls">{{ m.value }}</div>
+            </div>
+          </div>
+          <p v-if="s.stats_source === 'manual'" class="note">
+            以上业绩为平台人工录入，仅供参考。
+          </p>
+          <p v-else-if="s.stats_source === 'auto'" class="note">
+            业绩由系统按信号源绑定的券商 + master 账户对应的结算流水自动聚合（跨租户），收益率以基准资金
+            {{ fmt(s.base_capital) }} USDT 为分母，仅供参考。
+          </p>
+        </template>
+        <EmptyState
+          v-else
+          title="业绩数据待接入"
+          desc="后续按接入的 MT5/PAMM 结算流水自动计算。"
+        />
+      </SectionCard>
+
+      <!-- 净值曲线 -->
+      <SectionCard v-if="s.has_stats && curve.length" title="净值曲线" desc="基准 1.0000 为虚线参考">
+        <template v-if="curve.length > 1">
+          <div class="curve-wrap">
+            <svg :viewBox="`0 0 ${CHART_W} ${CHART_H}`" preserveAspectRatio="none" class="curve-svg">
+              <line
+                x1="0"
+                :y1="oneY"
+                :x2="CHART_W"
+                :y2="oneY"
+                class="curve-base"
+                stroke-dasharray="4 4"
+                stroke-width="1"
+              />
+              <polyline
+                :points="polyPoints"
+                class="curve-line"
+                fill="none"
+                stroke-width="2"
+                vector-effect="non-scaling-stroke"
+              />
+              <circle v-for="(p, i) in chartPts" :key="i" :cx="p.x" :cy="p.y" r="2.5" class="curve-dot" />
+            </svg>
+            <div class="curve-axis num">
+              <span>{{ curve[0].period }}</span>
+              <span>基准 1.0000</span>
+              <span>{{ curve[curve.length - 1].period }}</span>
+            </div>
+          </div>
+
+          <div class="table-wrap curve-table">
+            <el-table :data="curve" size="small" border max-height="240">
+              <el-table-column prop="period" label="周期" width="100">
+                <template #default="{ row }"><span class="num">{{ row.period }}</span></template>
+              </el-table-column>
+              <el-table-column label="当期盈亏" min-width="120" align="right">
+                <template #default="{ row }"><span class="num">{{ fmt(row.pnl) }}</span></template>
+              </el-table-column>
+              <el-table-column label="当期收益率" min-width="120" align="right">
+                <template #default="{ row }">
+                  <span class="num" :class="retClass(row.return_pct)">{{ pct(row.return_pct) }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="期末净值" min-width="120" align="right">
+                <template #default="{ row }"><span class="num">{{ fmt(row.nav) }}</span></template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </template>
+        <p v-else class="note">
+          目前仅 1 个周期（{{ curve[0].period }}）流水，至少 2 个周期后展示净值曲线。
+        </p>
+      </SectionCard>
+
+      <!-- 基本情况 -->
+      <SectionCard title="基本情况">
+        <div class="kv-wrap">
+          <el-descriptions :column="descCols" border size="small">
+            <el-descriptions-item label="编号">
+              <span class="num">{{ s.code }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="提供方">{{ providerText }}</el-descriptions-item>
+            <el-descriptions-item label="所属券商">
+              <template v-if="s.broker">
+                <span>{{ s.broker.name }}</span>
+                <a
+                  v-if="s.broker.website"
+                  class="inline-link"
+                  :href="s.broker.website"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <AppIcon name="link" :size="13" /><span>官网</span>
+                </a>
+              </template>
+              <span v-else>—</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="master 账户">
+              <span class="num">{{ s.master_account || '—' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="策略类型">{{ s.strategy_type || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="交易品种">
+              <template v-if="s.symbols && s.symbols.length">
+                <span v-for="x in s.symbols" :key="x" class="chip sym">{{ x }}</span>
+              </template>
+              <span v-else>—</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="运行起始日">
+              <span class="num">{{ s.start_date || '—' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="最低跟随金额">
+              <span class="num">{{ fmt(s.min_follow_amount) }}</span> USDT
+            </el-descriptions-item>
+            <el-descriptions-item label="费用说明" :span="descCols">
+              <span class="wrap-any">{{ s.fee_note || '—' }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item label="风险等级">{{ RISK_LABEL[s.risk_level] || s.risk_level }}</el-descriptions-item>
+            <el-descriptions-item label="状态">{{ STATUS_LABEL[s.status] || s.status }}</el-descriptions-item>
+          </el-descriptions>
+        </div>
+      </SectionCard>
+
+      <!-- 说明与公告 -->
+      <SectionCard title="说明与公告">
+        <div class="stack">
+          <div>
+            <h4 class="prose-title">详细介绍</h4>
+            <div class="prose">{{ s.description || '—' }}</div>
+          </div>
+          <div>
+            <h4 class="prose-title">公告</h4>
+            <div class="prose">{{ s.notice || '—' }}</div>
+          </div>
+        </div>
+      </SectionCard>
+    </template>
+
+    <!-- 错误 / 未找到 -->
+    <SectionCard v-else>
+      <EmptyState title="信号源不存在或未上架" desc="可能已下线，请返回信号源广场查看其他信号源">
+        <el-button type="primary" @click="goBack">返回</el-button>
+      </EmptyState>
+    </SectionCard>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../api'
 import { fmt, fmtTime } from '../store'
+import AppIcon from '../components/AppIcon.vue'
+import StatTile from '../components/StatTile.vue'
+import SectionCard from '../components/SectionCard.vue'
+import EmptyState from '../components/EmptyState.vue'
 
 const STATUS_LABEL = { raising: '募集中', running: '运行中', paused: '暂停', offline: '已下线', draft: '草稿' }
-const STATUS_TAG = { raising: 'warning', running: 'success', paused: 'info', offline: 'info', draft: 'info' }
 const RISK_LABEL = { low: '低风险', medium: '中风险', high: '高风险' }
-const RISK_TAG = { low: 'success', medium: 'warning', high: 'danger' }
 const PROVIDER_LABEL = { platform: '平台自营', third_party: '第三方', other: '其他' }
 
 const route = useRoute()
 const router = useRouter()
 const s = ref(null)
-const loading = ref(false)
+const loading = ref(true)
+
+// 窄屏把基本情况降为单列，避免长 mono 值把表格挤破
+const descCols = ref(2)
+function syncCols() {
+  descCols.value = typeof window !== 'undefined' && window.innerWidth < 760 ? 1 : 2
+}
 
 const CHART_W = 600
 const CHART_H = 160
@@ -167,6 +270,16 @@ const providerText = computed(() => {
   return s.value.provider_name ? `${base} · ${s.value.provider_name}` : base
 })
 
+function initialOf(name) {
+  const t = String(name || '').trim()
+  return t ? t.slice(0, 1) : '·'
+}
+function statusChip(st) {
+  return { raising: 'is-warn', running: 'is-ok', paused: 'is-info', offline: 'is-info', draft: 'is-info' }[st] || ''
+}
+function riskChip(r) {
+  return { low: 'is-ok', medium: 'is-warn', high: 'is-danger' }[r] || ''
+}
 function pct(v) {
   if (v === null || v === undefined || v === '') return '—'
   return `${fmt(v)}%`
@@ -175,25 +288,61 @@ function retClass(v) {
   if (v === null || v === undefined || v === '') return ''
   const n = Number(v)
   if (!Number.isFinite(n) || n === 0) return ''
-  return n > 0 ? 'up' : 'down'
+  // 用户习惯：涨红跌绿
+  return n > 0 ? 'ret-up' : 'ret-dn'
+}
+function signTone(v) {
+  if (v === null || v === undefined || v === '') return ''
+  const n = Number(v)
+  if (!Number.isFinite(n) || n === 0) return ''
+  return n > 0 ? 'danger' : 'brand'
 }
 
 const metrics = computed(() => {
-  if (!s.value) return []
+  if (!s.value || !s.value.stats) return []
   const st = s.value.stats
   return [
-    { label: '累计收益率', value: pct(st.return_total), cls: retClass(st.return_total) },
-    { label: '近 1 月', value: pct(st.return_1m), cls: retClass(st.return_1m) },
-    { label: '近 3 月', value: pct(st.return_3m), cls: retClass(st.return_3m) },
-    { label: '近 6 月', value: pct(st.return_6m), cls: retClass(st.return_6m) },
-    { label: '近 12 月', value: pct(st.return_12m), cls: retClass(st.return_12m) },
-    { label: '最大回撤', value: pct(st.max_drawdown), cls: '' },
-    { label: '胜率', value: pct(st.win_rate), cls: '' },
-    { label: '运行天数', value: st.running_days ?? '—', cls: '' },
-    { label: '跟单人数', value: st.followers ?? '—', cls: '' },
-    { label: '跟单规模（USDT）', value: st.aum != null ? fmt(st.aum) : '—', cls: '' },
+    { key: 'return_total', label: '累计收益率', value: pct(st.return_total), cls: retClass(st.return_total), tone: signTone(st.return_total) },
+    { key: 'return_1m', label: '近 1 月', value: pct(st.return_1m), cls: retClass(st.return_1m), tone: signTone(st.return_1m) },
+    { key: 'return_3m', label: '近 3 月', value: pct(st.return_3m), cls: retClass(st.return_3m), tone: signTone(st.return_3m) },
+    { key: 'return_6m', label: '近 6 月', value: pct(st.return_6m), cls: retClass(st.return_6m), tone: signTone(st.return_6m) },
+    { key: 'return_12m', label: '近 12 月', value: pct(st.return_12m), cls: retClass(st.return_12m), tone: signTone(st.return_12m) },
+    { key: 'max_drawdown', label: '最大回撤', value: pct(st.max_drawdown), cls: '', tone: '' },
+    { key: 'win_rate', label: '胜率', value: pct(st.win_rate), cls: '', tone: '' },
+    { key: 'running_days', label: '运行天数', value: st.running_days ?? '—', cls: '', tone: '' },
+    { key: 'followers', label: '跟单人数', value: st.followers ?? '—', cls: '', tone: '' },
+    { key: 'aum', label: '跟单规模（USDT）', value: st.aum != null ? fmt(st.aum) : '—', cls: '', tone: 'gold' },
   ]
 })
+
+const metricMap = computed(() => {
+  const map = {}
+  for (const m of metrics.value) map[m.key] = m
+  return map
+})
+
+// 首屏关键指标（只取已有字段）
+const keyTiles = computed(() => {
+  const m = metricMap.value
+  if (!m.return_total) return []
+  const base = s.value && s.value.base_capital != null ? `基准资金 ${fmt(s.value.base_capital)} USDT` : ''
+  return [
+    { label: '累计收益率', value: m.return_total.value, hint: base, tone: m.return_total.tone },
+    { label: '最大回撤', value: m.max_drawdown ? m.max_drawdown.value : '—', hint: '', tone: '' },
+    { label: '胜率', value: m.win_rate ? m.win_rate.value : '—', hint: '', tone: '' },
+    {
+      label: '跟单规模（USDT）',
+      value: m.aum ? m.aum.value : '—',
+      hint: m.followers ? `跟单人数 ${m.followers.value}` : '',
+      tone: 'gold',
+    },
+  ]
+})
+
+const DETAIL_KEYS = ['return_1m', 'return_3m', 'return_6m', 'return_12m', 'running_days', 'followers']
+const detailMetrics = computed(() =>
+  DETAIL_KEYS.map((k) => metricMap.value[k]).filter(Boolean),
+)
 
 const statsNote = computed(() => {
   if (!s.value) return ''
@@ -208,6 +357,8 @@ function goBack() {
 }
 
 onMounted(async () => {
+  syncCols()
+  window.addEventListener('resize', syncCols)
   loading.value = true
   try {
     s.value = (await api.get(`/catalog/signals/${route.params.id}`)).data
@@ -218,28 +369,206 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncCols)
+})
 </script>
 
 <style scoped>
-.sd-head { display: flex; align-items: flex-start; gap: 14px; margin-top: 12px; }
-.sd-logo { width: 56px; height: 56px; border-radius: 10px; object-fit: contain; flex: none; }
-.sd-logo-fallback {
-  display: inline-flex; align-items: center; justify-content: center;
-  background: #eef2f7; color: #4a5a6a; font-weight: 600; font-size: 24px;
+.sd-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-4);
+  min-width: 0;
 }
-.sd-title { min-width: 0; }
-.sd-name { font-weight: 600; font-size: 20px; margin-bottom: 6px; overflow-wrap: anywhere; }
-.sd-tags { margin-bottom: 4px; }
-.sd-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
-@media (max-width: 900px) { .sd-stats { grid-template-columns: repeat(2, 1fr); } }
-.sd-stat { background: #f7f9fb; border-radius: 6px; padding: 10px; text-align: center; }
-.sd-stat-label { font-size: 12px; color: #8a95a3; margin-bottom: 4px; }
-.sd-stat-val { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.sd-stat-val.up { color: #e34d4d; }
-.sd-stat-val.down { color: #2f9e44; }
-.curve-wrap { background: #f7f9fb; border-radius: 6px; padding: 10px 10px 6px; }
-.curve-svg { width: 100%; height: 160px; display: block; }
-.curve-axis { display: flex; justify-content: space-between; font-size: 12px; color: #8a95a3; margin-top: 4px; }
-.up { color: #e34d4d; }
-.down { color: #2f9e44; }
+
+.sd-logo {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  object-fit: contain;
+}
+
+.sd-logo-fb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-050);
+  color: var(--brand-700);
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.sd-headmain {
+  min-width: 0;
+}
+
+.sd-tags {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-wrap: wrap;
+  margin-top: var(--sp-2);
+}
+
+.pamm-link {
+  display: inline-flex;
+  text-decoration: none;
+}
+
+.pamm-link:hover {
+  text-decoration: none;
+}
+
+.pamm-link :deep(.app-icon) {
+  margin-left: 4px;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+
+.metric-cell {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--surface);
+}
+
+.metric-label {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.metric-val {
+  margin-top: var(--sp-1);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: var(--text-3);
+}
+
+.curve-wrap {
+  padding: 12px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.curve-svg {
+  display: block;
+  width: 100%;
+  height: 160px;
+}
+
+.curve-base {
+  stroke: var(--line-strong);
+}
+
+.curve-line {
+  stroke: var(--brand-600);
+}
+
+.curve-dot {
+  fill: var(--brand-600);
+}
+
+.curve-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.curve-table {
+  margin-top: var(--sp-3);
+}
+
+.kv-wrap :deep(.el-descriptions__content) {
+  overflow-wrap: anywhere;
+}
+
+.sym {
+  margin-right: var(--sp-1);
+}
+
+.wrap-any {
+  overflow-wrap: anywhere;
+}
+
+.inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-left: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.prose-title {
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-md);
+  line-height: 1.65;
+  color: var(--text-2);
+}
+
+.ret-up {
+  color: var(--danger);
+}
+
+.ret-dn {
+  color: var(--ok);
+}
+
+@media (max-width: 1100px) {
+  .metric-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .sd-head {
+    gap: var(--sp-3);
+  }
+
+  .sd-logo {
+    width: 44px;
+    height: 44px;
+  }
+
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .curve-svg {
+    height: 140px;
+  }
+}
 </style>

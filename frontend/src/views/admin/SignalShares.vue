@@ -1,83 +1,141 @@
 <template>
-  <el-card>
-    <div class="bar">
-      <h3>信号源分成</h3>
-      <span class="muted">平台 20% 服务费中单列给信号源的分成 · 比例在「信号源管理」里按信号源配置 · 线下结算，不影响团队计酬池与 99% 封顶</span>
-    </div>
+  <div class="page">
+    <header class="page-head">
+      <div class="page-heading">
+        <h1 class="page-title">信号源分成</h1>
+        <p class="page-desc">
+          平台 20% 服务费中单列给信号源的分成 · 比例在「信号源管理」里按信号源配置 · 线下结算，不影响团队计酬池与 99% 封顶。
+        </p>
+      </div>
+      <div class="page-actions">
+        <el-button type="primary" :loading="generating" @click="generate">
+          <AppIcon name="refresh" :size="16" />
+          <span class="btn-label">生成 / 刷新分成</span>
+        </el-button>
+      </div>
+    </header>
 
     <div class="period-bar">
-      <span>周期</span>
-      <el-input v-model="period" placeholder="YYYY-MM" style="width: 130px" />
+      <span class="filter-label">周期</span>
+      <el-input v-model="period" placeholder="YYYY-MM" style="width: 130px" @keyup.enter="load" />
       <el-select v-model="status" clearable placeholder="全部状态" style="width: 140px">
         <el-option label="已计提" value="accrued" />
         <el-option label="已线下结算" value="settled" />
       </el-select>
-      <el-button type="primary" :loading="loading" @click="load">查询</el-button>
-      <el-button type="success" :loading="generating" @click="generate">生成 / 刷新分成</el-button>
+      <el-button :loading="loading" @click="load">查询</el-button>
+      <span class="muted bar-hint">已线下结算的行不会被「生成 / 刷新分成」覆盖。</span>
     </div>
 
-    <el-row :gutter="12" style="margin-bottom: 12px">
-      <el-col :xs="12" :sm="8" :md="4"><div class="sum-box"><div class="sum-label">记录数</div><div class="sum-val">{{ rows.length }}</div></div></el-col>
-      <el-col :xs="12" :sm="8" :md="5"><div class="sum-box"><div class="sum-label">客户利润合计</div><div class="sum-val">{{ fmt(totals.profit) }}</div></div></el-col>
-      <el-col :xs="12" :sm="8" :md="5"><div class="sum-box"><div class="sum-label">平台服务费（20%）</div><div class="sum-val">{{ fmt(totals.fee) }}</div></div></el-col>
-      <el-col :xs="12" :sm="8" :md="5"><div class="sum-box"><div class="sum-label">信号源分成合计</div><div class="sum-val up">{{ fmt(totals.share) }}</div></div></el-col>
-      <el-col :xs="12" :sm="8" :md="5"><div class="sum-box"><div class="sum-label">平台留存合计</div><div class="sum-val">{{ fmt(totals.retained) }}</div></div></el-col>
-    </el-row>
+    <div class="stat-grid">
+      <StatTile label="记录数" :value="rows.length" :loading="loading" />
+      <StatTile label="客户利润合计" :value="fmt(totals.profit)" :loading="loading" />
+      <StatTile label="平台服务费（20%）" :value="fmt(totals.fee)" :loading="loading" />
+      <StatTile label="信号源分成合计" :value="fmt(totals.share)" tone="gold" :loading="loading" />
+      <StatTile label="平台留存合计" :value="fmt(totals.retained)" :loading="loading" />
+    </div>
 
-    <el-table :data="rows" v-loading="loading" stripe size="small">
-      <el-table-column type="expand">
-        <template #default="{ row }">
-          <div style="padding: 4px 16px">
-            <el-table :data="row.details" size="small" border>
-              <el-table-column prop="tenant_code" label="租户编码" width="140" />
-              <el-table-column prop="tenant_id" label="租户ID" width="80" />
-              <el-table-column label="客户利润"><template #default="{ row: d }">{{ fmt(d.customer_profit) }}</template></el-table-column>
-              <el-table-column label="平台服务费（20%）"><template #default="{ row: d }">{{ fmt(d.platform_fee) }}</template></el-table-column>
-              <el-table-column label="信号源分成"><template #default="{ row: d }">{{ fmt(d.share_amount) }}</template></el-table-column>
-            </el-table>
-          </div>
-        </template>
-      </el-table-column>
-      <el-table-column prop="period" label="周期" width="90" />
-      <el-table-column label="信号源" min-width="150">
-        <template #default="{ row }">
-          <div>{{ row.signal_name }}</div>
-          <div class="muted">{{ row.signal_code }}</div>
-        </template>
-      </el-table-column>
-      <el-table-column prop="broker_name" label="券商" width="120" />
-      <el-table-column prop="master_account" label="master 账户" width="110" />
-      <el-table-column label="客户利润" min-width="110"><template #default="{ row }">{{ fmt(row.customer_profit) }}</template></el-table-column>
-      <el-table-column label="平台服务费（20%）" min-width="130"><template #default="{ row }">{{ fmt(row.platform_fee) }}</template></el-table-column>
-      <el-table-column label="分成比例" width="90"><template #default="{ row }">{{ fmt(row.share_pct) }}%</template></el-table-column>
-      <el-table-column label="信号源分成" min-width="110"><template #default="{ row }"><span class="up">{{ fmt(row.share_amount) }}</span></template></el-table-column>
-      <el-table-column label="平台留存" min-width="110"><template #default="{ row }">{{ fmt(row.platform_retained) }}</template></el-table-column>
-      <el-table-column label="状态" width="110">
-        <template #default="{ row }">
-          <el-tag :type="row.status === 'settled' ? 'success' : 'warning'" size="small">{{ row.status === 'settled' ? '已线下结算' : '已计提' }}</el-tag>
-        </template>
-      </el-table-column>
-      <el-table-column label="结算信息" min-width="170">
-        <template #default="{ row }">
-          <template v-if="row.status === 'settled'">
-            <div class="muted">{{ fmtTime(row.settled_at) }}</div>
-            <div v-if="row.settled_note" style="overflow-wrap: anywhere">{{ row.settled_note }}</div>
+    <div class="table-wrap">
+      <el-table :data="rows" v-loading="loading" stripe size="small">
+        <el-table-column type="expand">
+          <template #default="{ row }">
+            <div class="expand-wrap">
+              <el-table :data="row.details" size="small" class="sub-table">
+                <el-table-column prop="tenant_code" label="租户编码" width="140" />
+                <el-table-column prop="tenant_id" label="租户 ID" width="88" />
+                <el-table-column label="客户利润" align="right">
+                  <template #default="{ row: d }"><span class="num">{{ fmt(d.customer_profit) }}</span></template>
+                </el-table-column>
+                <el-table-column label="平台服务费（20%）" align="right">
+                  <template #default="{ row: d }"><span class="num">{{ fmt(d.platform_fee) }}</span></template>
+                </el-table-column>
+                <el-table-column label="信号源分成" align="right">
+                  <template #default="{ row: d }"><span class="num">{{ fmt(d.share_amount) }}</span></template>
+                </el-table-column>
+                <template #empty>
+                  <span class="muted">该记录没有分摊明细</span>
+                </template>
+              </el-table>
+            </div>
           </template>
-          <span v-else class="muted">—</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="130" fixed="right">
-        <template #default="{ row }">
-          <el-button v-if="row.status !== 'settled'" size="small" link type="success" @click="openSettle(row)">标记已结算</el-button>
-          <el-button v-else size="small" link type="warning" @click="unsettle(row)">恢复未结算</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+        </el-table-column>
+        <el-table-column prop="period" label="周期" width="90">
+          <template #default="{ row }"><span class="num">{{ row.period }}</span></template>
+        </el-table-column>
+        <el-table-column label="信号源" min-width="150">
+          <template #default="{ row }">
+            <div class="sig-name">{{ row.signal_name }}</div>
+            <div class="muted num sig-code">{{ row.signal_code }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column prop="broker_name" label="券商" width="120" />
+        <el-table-column prop="master_account" label="master 账户" width="130">
+          <template #default="{ row }"><span class="num">{{ row.master_account }}</span></template>
+        </el-table-column>
+        <el-table-column label="客户利润" min-width="110" align="right">
+          <template #default="{ row }"><span class="num">{{ fmt(row.customer_profit) }}</span></template>
+        </el-table-column>
+        <el-table-column label="平台服务费（20%）" min-width="136" align="right">
+          <template #default="{ row }"><span class="num">{{ fmt(row.platform_fee) }}</span></template>
+        </el-table-column>
+        <el-table-column label="分成比例" width="92" align="right">
+          <template #default="{ row }"><span class="num">{{ fmt(row.share_pct) }}%</span></template>
+        </el-table-column>
+        <el-table-column label="信号源分成" min-width="116" align="right">
+          <template #default="{ row }"><span class="num up">{{ fmt(row.share_amount) }}</span></template>
+        </el-table-column>
+        <el-table-column label="平台留存" min-width="110" align="right">
+          <template #default="{ row }"><span class="num">{{ fmt(row.platform_retained) }}</span></template>
+        </el-table-column>
+        <el-table-column label="状态" width="112">
+          <template #default="{ row }">
+            <span class="chip" :class="row.status === 'settled' ? 'is-ok' : 'is-warn'">
+              {{ row.status === 'settled' ? '已线下结算' : '已计提' }}
+            </span>
+          </template>
+        </el-table-column>
+        <el-table-column label="结算信息" min-width="170">
+          <template #default="{ row }">
+            <template v-if="row.status === 'settled'">
+              <div class="muted num">{{ fmtTime(row.settled_at) }}</div>
+              <div v-if="row.settled_note" class="settle-note">{{ row.settled_note }}</div>
+            </template>
+            <span v-else class="muted">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="126" fixed="right">
+          <template #default="{ row }">
+            <div class="ops">
+              <el-button v-if="row.status !== 'settled'" size="small" link type="success" @click="openSettle(row)">
+                标记已结算
+              </el-button>
+              <el-button v-else size="small" link type="warning" @click="unsettle(row)">恢复未结算</el-button>
+            </div>
+          </template>
+        </el-table-column>
 
-    <el-dialog v-model="dlg" title="标记线下已结算" width="460px">
-      <el-form label-width="90px">
-        <el-form-item label="信号源">{{ cur ? `${cur.signal_name}（${cur.signal_code}）· ${cur.period}` : '' }}</el-form-item>
-        <el-form-item label="分成金额">{{ cur ? fmt(cur.share_amount) : '' }}</el-form-item>
+        <template #empty>
+          <EmptyState
+            title="该周期还没有信号源分成记录"
+            desc="先到「信号源管理」给信号源配好分成比例（> 0）与 PAMM 链接，再回来点「生成 / 刷新分成」。"
+          >
+            <el-button @click="load">重新查询</el-button>
+          </EmptyState>
+        </template>
+      </el-table>
+    </div>
+
+    <el-dialog v-model="dlg" title="标记线下已结算" width="480px">
+      <el-form label-position="top">
+        <div class="settle-grid">
+          <el-form-item label="信号源">
+            <div class="settle-val">
+              {{ cur ? `${cur.signal_name}（${cur.signal_code}）· ${cur.period}` : '' }}
+            </div>
+          </el-form-item>
+          <el-form-item label="分成金额">
+            <div class="settle-val num up">{{ cur ? fmt(cur.share_amount) : '' }}</div>
+          </el-form-item>
+        </div>
         <el-form-item label="结算备注">
           <el-input v-model="note" maxlength="200" placeholder="如：线下 USDT 转账，交易哈希/凭证号…" />
         </el-form-item>
@@ -87,7 +145,7 @@
         <el-button type="primary" :loading="saving" @click="confirmSettle">确认已结算</el-button>
       </template>
     </el-dialog>
-  </el-card>
+  </div>
 </template>
 
 <script setup>
@@ -95,6 +153,9 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api, { errMsg } from '../../api'
 import { currentPeriod, fmt, fmtTime } from '../../store'
+import AppIcon from '../../components/AppIcon.vue'
+import StatTile from '../../components/StatTile.vue'
+import EmptyState from '../../components/EmptyState.vue'
 
 const period = ref(currentPeriod())
 const status = ref('')
@@ -204,8 +265,94 @@ onMounted(load)
 </script>
 
 <style scoped>
-.sum-box { background: #f7f9fb; border-radius: 6px; padding: 10px; text-align: center; margin-bottom: 8px; }
-.sum-label { font-size: 12px; color: #8a95a3; margin-bottom: 4px; }
-.sum-val { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
-.sum-val.up, .up { color: #e34d4d; }
+.page-heading {
+  min-width: 0;
+}
+
+.btn-label {
+  margin-left: 6px;
+}
+
+.filter-label {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.bar-hint {
+  white-space: nowrap;
+}
+
+.sig-name {
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.35;
+}
+
+.sig-code {
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.settle-note {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+
+.ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-1);
+}
+
+.ops :deep(.el-button) {
+  height: 22px;
+  padding: 0 var(--sp-1);
+}
+
+.ops :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.expand-wrap {
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  background: var(--surface-2);
+}
+
+.sub-table {
+  --el-table-bg-color: transparent;
+  --el-table-tr-bg-color: transparent;
+  --el-table-header-bg-color: transparent;
+  --el-table-row-hover-bg-color: transparent;
+  background: transparent;
+}
+
+.sub-table :deep(.el-table__inner-wrapper::before) {
+  background-color: transparent;
+}
+
+.settle-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 var(--sp-3);
+}
+
+.settle-val {
+  font-weight: 600;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .bar-hint {
+    white-space: normal;
+  }
+}
+
+@media (max-width: 520px) {
+  .settle-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

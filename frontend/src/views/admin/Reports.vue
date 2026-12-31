@@ -1,68 +1,126 @@
 <template>
-  <el-card>
-    <div class="period-bar">
-      <el-input v-model="period" placeholder="周期 YYYY-MM（留空 = 全部）" style="width: 210px" />
-      <el-button type="primary" :loading="loading" @click="load">查询</el-button>
+  <div class="page">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">全局报表</h1>
+        <p class="page-desc">平台维度的规模、周期资金、平台结算与 USDT 打款汇总。周期留空即查看累计。</p>
+      </div>
     </div>
-    <h4>规模</h4>
-    <el-descriptions :column="4" border size="small">
-      <el-descriptions-item label="租户（启用/总数）">{{ d.tenants.active }} / {{ d.tenants.total }}</el-descriptions-item>
-      <el-descriptions-item label="推广节点">{{ d.nodes }}</el-descriptions-item>
-      <el-descriptions-item label="推广员">{{ d.members }}</el-descriptions-item>
-      <el-descriptions-item label="未处理风险旗标">{{ d.risk.open_flags }}（疑似同源节点 {{ d.risk.suspect_nodes }}）</el-descriptions-item>
-    </el-descriptions>
 
-    <h4 style="margin-top: 16px">周期资金</h4>
-    <el-descriptions :column="4" border size="small">
-      <el-descriptions-item label="业绩费池">{{ fmt(d.funds.pool_total) }}</el-descriptions-item>
-      <el-descriptions-item label="级差">{{ fmt(d.funds.grade_total) }}</el-descriptions-item>
-      <el-descriptions-item label="匹配">{{ fmt(d.funds.matching_total) }}</el-descriptions-item>
-      <el-descriptions-item label="领导奖池">{{ fmt(d.funds.leadership_total) }}</el-descriptions-item>
-      <el-descriptions-item label="应付合计">{{ fmt(d.funds.payable_total) }}</el-descriptions-item>
-      <el-descriptions-item label="残差（归租户）">{{ fmt(d.funds.residual_total) }}</el-descriptions-item>
-      <el-descriptions-item label="没收（归平台）">{{ fmt(d.funds.forfeited_total) }}</el-descriptions-item>
-    </el-descriptions>
+    <div class="period-bar">
+      <el-input
+        v-model="period"
+        placeholder="周期 YYYY-MM（留空 = 全部）"
+        clearable
+        style="width: 240px"
+        @keyup.enter="load"
+      />
+      <el-button type="primary" :loading="loading" @click="load">查询</el-button>
+      <span class="muted">金额按后端 Decimal 字符串格式化，不做二次取整。</span>
+    </div>
 
-    <h4 style="margin-top: 16px">平台结算（20%）</h4>
-    <el-descriptions :column="4" border size="small">
-      <el-descriptions-item label="客户利润合计">{{ fmt(d.platform.customer_profit) }}</el-descriptions-item>
-      <el-descriptions-item label="平台收入">{{ fmt(d.platform.platform_share) }}</el-descriptions-item>
-      <el-descriptions-item label="团队计酬池">{{ fmt(d.platform.tenant_pool) }}</el-descriptions-item>
-      <el-descriptions-item label="结算状态">
-        待处理 {{ d.platform.by_status.pending }} / 已对账 {{ d.platform.by_status.reconciled }} / 已结算 {{ d.platform.by_status.paid }}
-      </el-descriptions-item>
-    </el-descriptions>
+    <SectionCard title="规模" desc="租户、推广网络与未处理风险旗标">
+      <div class="stat-grid">
+        <StatTile
+          label="租户（启用 / 总数）"
+          :value="`${d.tenants.active} / ${d.tenants.total}`"
+          :loading="loading"
+        />
+        <StatTile label="推广节点" :value="d.nodes" :loading="loading" />
+        <StatTile label="推广员" :value="d.members" :loading="loading" />
+        <StatTile
+          label="未处理风险旗标"
+          :value="d.risk.open_flags"
+          :tone="flagTone"
+          :hint="`疑似同源节点 ${d.risk.suspect_nodes}`"
+          :loading="loading"
+        />
+      </div>
+    </SectionCard>
 
-    <h4 style="margin-top: 16px">USDT 打款</h4>
-    <el-descriptions :column="3" border size="small">
-      <el-descriptions-item label="批次（草稿/已执行/已取消）">
-        {{ d.payouts.batches }}（{{ d.payouts.by_status.draft || 0 }} / {{ d.payouts.by_status.executed || 0 }} / {{ d.payouts.by_status.cancelled || 0 }}）
-      </el-descriptions-item>
-      <el-descriptions-item label="已打款笔数">{{ d.payouts.paid_items }}</el-descriptions-item>
-      <el-descriptions-item label="已打款金额">{{ fmt(d.payouts.paid_amount) }}</el-descriptions-item>
-    </el-descriptions>
+    <SectionCard title="周期资金" desc="业绩费池拆分与应付、残差、没收合计">
+      <div class="stat-grid">
+        <StatTile label="业绩费池" :value="fmt(d.funds.pool_total)" tone="gold" :loading="loading" />
+        <StatTile label="级差" :value="fmt(d.funds.grade_total)" :loading="loading" />
+        <StatTile label="匹配" :value="fmt(d.funds.matching_total)" :loading="loading" />
+        <StatTile label="领导奖池" :value="fmt(d.funds.leadership_total)" :loading="loading" />
+        <StatTile label="应付合计" :value="fmt(d.funds.payable_total)" tone="gold" :loading="loading" />
+        <StatTile label="残差（归租户）" :value="fmt(d.funds.residual_total)" :loading="loading" />
+        <StatTile label="没收（归平台）" :value="fmt(d.funds.forfeited_total)" tone="warn" :loading="loading" />
+      </div>
+    </SectionCard>
 
-    <h4 style="margin-top: 16px">租户用量（计费留位）</h4>
-    <el-table :data="usage" size="small" stripe>
-      <el-table-column prop="tenant_code" label="租户" width="160" />
-      <el-table-column label="套餐" width="110">
-        <template #default="{ row }">{{ planLabel(row.billing_plan) }}</template>
-      </el-table-column>
-      <el-table-column label="推广员（已用 / 配额）">
-        <template #default="{ row }">{{ row.members.used }} / {{ row.members.quota }}</template>
-      </el-table-column>
-      <el-table-column label="节点（已用 / 配额）">
-        <template #default="{ row }">{{ row.nodes.used }} / {{ row.nodes.quota }}</template>
-      </el-table-column>
-    </el-table>
-  </el-card>
+    <SectionCard title="平台结算（20%）" desc="客户利润按 20% 计提平台收入，其余为团队计酬池">
+      <div class="stat-grid">
+        <StatTile label="客户利润合计" :value="fmt(d.platform.customer_profit)" :loading="loading" />
+        <StatTile label="平台收入" :value="fmt(d.platform.platform_share)" tone="gold" :loading="loading" />
+        <StatTile label="团队计酬池" :value="fmt(d.platform.tenant_pool)" :loading="loading" />
+        <StatTile
+          label="结算单（待处理 / 已对账 / 已结算）"
+          :value="settleCounts"
+          :loading="loading"
+        />
+      </div>
+    </SectionCard>
+
+    <SectionCard title="USDT 打款" desc="打款批次与已执行打款金额">
+      <div class="stat-grid">
+        <StatTile
+          label="批次"
+          :value="d.payouts.batches"
+          :hint="`草稿 ${statusOf('draft')} · 已执行 ${statusOf('executed')} · 已取消 ${statusOf('cancelled')}`"
+          :loading="loading"
+        />
+        <StatTile label="已打款笔数" :value="d.payouts.paid_items" :loading="loading" />
+        <StatTile label="已打款金额" :value="fmt(d.payouts.paid_amount)" tone="gold" :loading="loading" />
+      </div>
+    </SectionCard>
+
+    <SectionCard title="租户用量（计费留位）" desc="各租户当前套餐与配额占用">
+      <div class="table-wrap">
+        <el-table :data="usage" v-loading="loading" size="small">
+          <el-table-column prop="tenant_code" label="租户" min-width="160">
+            <template #default="{ row }">
+              <span class="mono-code">{{ row.tenant_code }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="套餐" width="120">
+            <template #default="{ row }">
+              <span class="chip">{{ planLabel(row.billing_plan) }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="推广员（已用 / 配额）" min-width="180">
+            <template #default="{ row }">
+              <span class="num">{{ row.members.used }}</span>
+              <span class="muted"> / {{ row.members.quota }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="节点（已用 / 配额）" min-width="180">
+            <template #default="{ row }">
+              <span class="num">{{ row.nodes.used }}</span>
+              <span class="muted"> / {{ row.nodes.quota }}</span>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <EmptyState
+              title="暂无租户用量"
+              desc="先到「租户管理」创建租户并配置配额，配额占用会在这里按租户汇总。"
+            />
+          </template>
+        </el-table>
+      </div>
+    </SectionCard>
+  </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../../api'
 import { fmt, planLabel } from '../../store'
+import StatTile from '../../components/StatTile.vue'
+import SectionCard from '../../components/SectionCard.vue'
+import EmptyState from '../../components/EmptyState.vue'
 
 const period = ref('')
 const loading = ref(false)
@@ -76,6 +134,17 @@ const d = ref({
   payouts: { batches: 0, by_status: {}, paid_items: 0, paid_amount: '0' },
   risk: { open_flags: 0, suspect_nodes: 0 },
 })
+
+const flagTone = computed(() => (Number(d.value.risk.open_flags) > 0 ? 'danger' : ''))
+
+const settleCounts = computed(() => {
+  const s = d.value.platform.by_status || {}
+  return `${s.pending || 0} / ${s.reconciled || 0} / ${s.paid || 0}`
+})
+
+function statusOf(key) {
+  return (d.value.payouts.by_status || {})[key] || 0
+}
 
 async function load() {
   loading.value = true
@@ -92,3 +161,22 @@ async function load() {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.stat-grid {
+  margin-bottom: 0;
+}
+
+.mono-code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--text-1);
+  letter-spacing: -0.01em;
+}
+
+@media (max-width: 768px) {
+  .period-bar > .el-input {
+    width: 100% !important;
+  }
+}
+</style>
