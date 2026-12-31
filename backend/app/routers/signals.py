@@ -16,9 +16,10 @@ from sqlalchemy.orm import Session
 
 from ..database import get_admin_db
 from ..deps import audit, get_current_user, require_super_admin
+from ..engine.signal_shares import generate_signal_shares, share_out
 from ..engine.signal_stats import recompute_signal_stats
-from ..models import Broker, SignalSource, User
-from ..schemas import SignalIn, SignalPatch
+from ..models import Broker, SignalShare, SignalSource, User, utcnow
+from ..schemas import PlatformSettlementIn, SignalIn, SignalPatch, SignalSharePatch
 
 router = APIRouter(tags=["signals"])
 
@@ -81,6 +82,7 @@ def _signal_out(s: SignalSource, broker: Broker | None) -> dict:
         "tags": s.tags or [],
         "sort_order": s.sort_order,
         "base_capital": _dec_str(s.base_capital) if s.base_capital is not None else "10000",
+        "platform_share_pct": _dec_str(s.platform_share_pct) if s.platform_share_pct is not None else "0",
         "stats_source": s.stats_source or "none",
         "stats_updated_at": s.stats_updated_at.isoformat() if s.stats_updated_at else None,
         "stats": {
@@ -122,6 +124,19 @@ def _validate_signal_state(db: Session, data: dict) -> None:
             raise HTTPException(status_code=400, detail="上架前必须选择所属券商")
         if not pamm_url:
             raise HTTPException(status_code=400, detail="上架前必须填写 PAMM 分享链接")
+
+
+def _check_unique_binding(db: Session, broker_id: int | None, master_account: str | None, exclude_id: int | None = None) -> None:
+    """同一「券商 + master 账户」只能绑定一个信号源（否则业绩与分成归因会重复计算）。"""
+    master = (master_account or "").strip()
+    if broker_id is None or not master:
+        return
+    stmt = select(SignalSource).where(SignalSource.broker_id == broker_id, SignalSource.master_account == master)
+    if exclude_id is not None:
+        stmt = stmt.where(SignalSource.id != exclude_id)
+    dup = db.scalars(stmt).first()
+    if dup is not None:
+        raise HTTPException(status_code=409, detail=f"该券商与 master 账户已绑定其他信号源（{dup.code}）")
 
 
 # ============ 三端只读（已登录即可） ============
@@ -188,6 +203,7 @@ def create_signal(body: SignalIn, admin: User = Depends(require_super_admin), db
     if db.scalar(select(SignalSource.id).where(SignalSource.code == data["code"])) is not None:
         raise HTTPException(status_code=409, detail="信号源编号已存在")
     _validate_signal_state(db, data)
+    _check_unique_binding(db, data.get("broker_id"), data.get("master_account"))
     row = SignalSource(**data)
     has_stat = any(data.get(f) is not None for f in STAT_FIELDS)
     row.stats_source = "manual" if has_stat else "none"
@@ -228,6 +244,9 @@ def update_signal(
         "pamm_url": data.get("pamm_url", row.pamm_url),
     }
     _validate_signal_state(db, merged)
+    _check_unique_binding(
+        db, merged.get("broker_id"), data.get("master_account", row.master_account), exclude_id=signal_id
+    )
     for k, v in data.items():
         setattr(row, k, v)
     if any(f in data for f in STAT_FIELDS):
@@ -294,3 +313,64 @@ def recompute_one_signal_stats(
     db.refresh(row)
     broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
     return _signal_out(row, broker)
+
+
+# ============ 信号源分成（步骤 4：平台 20% 服务费中单列，平台账、线下结算） ============
+
+
+@router.get("/platform/signal-shares")
+def list_signal_shares(
+    period: str | None = None,
+    status: str | None = None,
+    signal_id: int | None = None,
+    _admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    stmt = select(SignalShare).order_by(SignalShare.period.desc(), SignalShare.id)
+    if period:
+        stmt = stmt.where(SignalShare.period == period)
+    if status in ("accrued", "settled"):
+        stmt = stmt.where(SignalShare.status == status)
+    if signal_id is not None:
+        stmt = stmt.where(SignalShare.signal_source_id == signal_id)
+    return [share_out(r) for r in db.scalars(stmt).all()]
+
+
+@router.post("/platform/signal-shares/generate")
+def generate_signal_shares_api(
+    body: PlatformSettlementIn,
+    admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    """按周期生成/刷新信号源分成台账（幂等；已标记线下结算的行跳过不改）。"""
+    out = generate_signal_shares(db, body.period)
+    audit(db, None, admin.id, "signal_share.generate", f"period={body.period} rows={len(out)}")
+    db.commit()
+    return out
+
+
+@router.patch("/platform/signal-shares/{share_id}")
+def patch_signal_share(
+    share_id: int,
+    body: SignalSharePatch,
+    admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    """标记线下已结算 / 恢复未结算（不影响金额；金额调整请改信号源分成比例后重新生成未结算行）。"""
+    row = db.get(SignalShare, share_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="分成记录不存在")
+    if body.status == "settled":
+        row.status = "settled"
+        row.settled_at = utcnow()
+        row.settled_note = (body.note or "").strip()[:200]
+        action = "signal_share.settle"
+    else:
+        row.status = "accrued"
+        row.settled_at = None
+        row.settled_note = ""
+        action = "signal_share.unsettle"
+    audit(db, None, admin.id, action, f"id={share_id} signal={row.signal_code} period={row.period} amount={row.share_amount}")
+    db.commit()
+    db.refresh(row)
+    return share_out(row)

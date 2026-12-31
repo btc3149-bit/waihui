@@ -55,6 +55,7 @@ const MENUS = {
     { path: '/admin/tenants', label: '租户管理' },
     { path: '/admin/catalog', label: '接入管理' },
     { path: '/admin/signals', label: '信号源管理' },
+    { path: '/admin/signal-shares', label: '信号源分成' },
     { path: '/admin/ledger', label: '全局台账' },
     { path: '/admin/settlements', label: '平台结算' },
     { path: '/admin/rules', label: '平台参数模板' },

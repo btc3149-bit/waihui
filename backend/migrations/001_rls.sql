@@ -54,6 +54,8 @@ ALTER TABLE brokers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE exchanges ENABLE ROW LEVEL SECURITY;
 -- 信号源（平台级目录，无 tenant_id）：全租户只读，写入仅超管
 ALTER TABLE signal_sources ENABLE ROW LEVEL SECURITY;
+-- 信号源分成台账（平台级，无 tenant_id）：全租户只读，写入仅超管
+ALTER TABLE signal_shares ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================
 -- 3. RLS 策略
@@ -234,6 +236,11 @@ CREATE POLICY signal_sources_read_all ON signal_sources
     FOR SELECT TO forex_app
     USING (true);
 
+DROP POLICY IF EXISTS signal_shares_read_all ON signal_shares;
+CREATE POLICY signal_shares_read_all ON signal_shares
+    FOR SELECT TO forex_app
+    USING (true);
+
 -- ============================================================
 -- 4. 安全护栏
 -- ============================================================
@@ -249,3 +256,5 @@ REVOKE INSERT, UPDATE, DELETE ON exchanges FROM forex_app;
 GRANT SELECT ON exchanges TO forex_app;
 REVOKE INSERT, UPDATE, DELETE ON signal_sources FROM forex_app;
 GRANT SELECT ON signal_sources TO forex_app;
+REVOKE INSERT, UPDATE, DELETE ON signal_shares FROM forex_app;
+GRANT SELECT ON signal_shares TO forex_app;

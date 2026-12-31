@@ -42,6 +42,9 @@
       <el-table-column label="业绩来源" width="90">
         <template #default="{ row }">{{ STATS_SOURCE_LABEL[row.stats_source] || row.stats_source }}</template>
       </el-table-column>
+      <el-table-column label="分成%" width="76">
+        <template #default="{ row }">{{ Number(row.platform_share_pct || 0) }}%</template>
+      </el-table-column>
       <el-table-column label="PAMM 链接" min-width="160">
         <template #default="{ row }">
           <a v-if="row.pamm_url" :href="row.pamm_url" target="_blank" rel="noopener noreferrer">{{ row.pamm_url }}</a>
@@ -118,6 +121,12 @@
         </el-form-item>
         <el-form-item label="排序"><el-input-number v-model="form.sort_order" :min="-9999" :max="9999" /></el-form-item>
 
+        <el-divider content-position="left">信号源分成（从平台 20% 服务费中单列，线下结算）</el-divider>
+        <el-form-item label="分成比例">
+          <el-input v-model="form.platform_share_pct" style="width: 160px" placeholder="0" />
+          <span class="muted" style="margin-left: 10px">占平台 20% 服务费的百分比（0~100）；0 = 不分成；改完到「信号源分成」页重算该周期</span>
+        </el-form-item>
+
         <el-divider content-position="left">业绩（自动按结算流水计算；人工录入作为兜底）</el-divider>
         <el-form-item label="基准资金">
           <el-input v-model="form.base_capital" style="width: 200px" placeholder="10000" />
@@ -170,7 +179,7 @@ const dlg = ref(false)
 const emptyForm = () => ({
   id: null, name: '', code: '', status: 'draft', broker_id: null, master_account: '', pamm_url: '', logo_url: '',
   provider: 'platform', provider_name: '', strategy_type: '', symbols: [], risk_level: 'medium', start_date: '',
-  min_follow_amount: '0', fee_note: '', summary: '', description: '', notice: '', tags: [], sort_order: 0, base_capital: '10000',
+  min_follow_amount: '0', fee_note: '', summary: '', description: '', notice: '', tags: [], sort_order: 0, base_capital: '10000', platform_share_pct: '0',
   stat_return_total: '', stat_return_1m: '', stat_return_3m: '', stat_return_6m: '', stat_return_12m: '',
   stat_max_drawdown: '', stat_win_rate: '', stat_running_days: '', stat_followers: '', stat_aum: '',
 })
@@ -197,7 +206,7 @@ function openForm(row) {
       pamm_url: row.pamm_url, logo_url: row.logo_url, provider: row.provider, provider_name: row.provider_name,
       strategy_type: row.strategy_type, symbols: [...row.symbols], risk_level: row.risk_level, start_date: row.start_date,
       min_follow_amount: row.min_follow_amount, fee_note: row.fee_note, summary: row.summary, description: row.description,
-      notice: row.notice, tags: [...row.tags], sort_order: row.sort_order, base_capital: row.base_capital ?? '10000',
+      notice: row.notice, tags: [...row.tags], sort_order: row.sort_order, base_capital: row.base_capital ?? '10000', platform_share_pct: row.platform_share_pct ?? '0',
       stat_return_total: row.stats.return_total ?? '', stat_return_1m: row.stats.return_1m ?? '',
       stat_return_3m: row.stats.return_3m ?? '', stat_return_6m: row.stats.return_6m ?? '',
       stat_return_12m: row.stats.return_12m ?? '', stat_max_drawdown: row.stats.max_drawdown ?? '',
@@ -217,6 +226,7 @@ function buildPayload() {
     min_follow_amount: String(form.min_follow_amount || '0').trim() || '0', fee_note: form.fee_note,
     summary: form.summary, description: form.description, notice: form.notice, tags: form.tags,
     sort_order: form.sort_order || 0, base_capital: String(form.base_capital || '10000').trim() || '10000',
+    platform_share_pct: String(form.platform_share_pct || '0').trim() || '0',
   }
   for (const k of STAT_KEYS) {
     const v = form[k]

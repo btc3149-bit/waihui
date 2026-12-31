@@ -429,6 +429,7 @@ class SignalSource(Base):
     tags: Mapped[list] = mapped_column(JSON, default=list)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     base_capital: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("10000"))  # 业绩计算基准资金
+    platform_share_pct: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal("0"))  # 信号源分成比例（占平台 20% 服务费的 %）
     # 业绩（步骤 3 自动计算；stats_source = none | manual | auto）
     stat_return_total: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     stat_return_1m: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
@@ -443,5 +444,36 @@ class SignalSource(Base):
     stats_source: Mapped[str] = mapped_column(String(16), default="none")
     stats_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     equity_curve: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SignalShare(Base):
+    """信号源分成台账（步骤 4）：平台 20% 服务费中单列给信号源的分成，平台级台账，线下结算。
+
+    每个（信号源, 周期）一行；按「券商名称 + master 账户」跨租户匹配结算明细：
+    平台服务费 = 匹配流水的客户利润 × 20%（与平台结算单同口径）；信号源分成 = 平台服务费 × 分成比例%；
+    平台留存 = 平台服务费 - 信号源分成。不影响团队计酬池与 99% 封顶。
+    """
+
+    __tablename__ = "signal_shares"
+    __table_args__ = (UniqueConstraint("signal_source_id", "period", name="uq_signal_share_signal_period"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    signal_source_id: Mapped[int] = mapped_column(ForeignKey("signal_sources.id"), nullable=False, index=True)
+    signal_code: Mapped[str] = mapped_column(String(40), default="")
+    signal_name: Mapped[str] = mapped_column(String(80), default="")
+    period: Mapped[str] = mapped_column(String(7), nullable=False, index=True)
+    broker_name: Mapped[str] = mapped_column(String(80), default="")
+    master_account: Mapped[str] = mapped_column(String(64), default="")
+    customer_profit: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))  # 匹配流水的客户利润合计
+    platform_fee: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))  # 平台 20% 服务费中归属该信号源的部分
+    share_pct: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal("0"))  # 分成比例（% of platform_fee）
+    share_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))  # 信号源分成
+    platform_retained: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))  # 平台留存
+    details: Mapped[list] = mapped_column(JSON, default=list)  # 按租户明细
+    status: Mapped[str] = mapped_column(String(16), default="accrued")  # accrued 已计提 | settled 已线下结算
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    settled_note: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

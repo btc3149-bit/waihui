@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..deps import audit
 from ..models import PlatformSettlement, SettlementItem, Tenant
 from .commission import compute_period
+from .signal_shares import generate_signal_shares
 
 Q = Decimal("0.000001")
 ZERO = Decimal("0")
@@ -87,12 +88,14 @@ def close_period(db: Session, period: str, actor_user_id: int | None) -> dict:
             }
         )
     platform = generate_platform_settlements(db, period)
+    # 信号源分成（平台 20% 中单列）：月结时同步生成/刷新
+    signal_shares = generate_signal_shares(db, period)
     audit(
         db,
         None,
         actor_user_id,
         "platform.period.close",
-        f"period={period} computed={len(computed)} skipped={len(skipped)} platform_rows={len(platform)}",
+        f"period={period} computed={len(computed)} skipped={len(skipped)} platform_rows={len(platform)} signal_shares={len(signal_shares)}",
     )
     db.commit()
-    return {"period": period, "computed": computed, "skipped": skipped, "platform_settlements": platform}
+    return {"period": period, "computed": computed, "skipped": skipped, "platform_settlements": platform, "signal_shares": signal_shares}

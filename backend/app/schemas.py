@@ -394,6 +394,7 @@ class _SignalFields(BaseModel):
     tags: list[str] = Field(default_factory=list, max_length=10)
     sort_order: int = Field(default=0, ge=-100000, le=100000)
     base_capital: Decimal = Field(default=Decimal("10000"), ge=1, le=Decimal("1000000000000"))
+    platform_share_pct: Decimal = Field(default=Decimal("0"), ge=0, le=100)  # 信号源从平台 20% 服务费中分成的比例（%）
     # 业绩（人工录入兜底；步骤 3 接入自动计算）
     stat_return_total: Decimal | None = Field(default=None, ge=-100, le=100000)
     stat_return_1m: Decimal | None = Field(default=None, ge=-100, le=100000)
@@ -466,6 +467,7 @@ class SignalPatch(BaseModel):
     tags: list[str] | None = Field(default=None, max_length=10)
     sort_order: int | None = Field(default=None, ge=-100000, le=100000)
     base_capital: Decimal | None = Field(default=None, ge=1, le=Decimal("1000000000000"))
+    platform_share_pct: Decimal | None = Field(default=None, ge=0, le=100)
     stat_return_total: Decimal | None = Field(default=None, ge=-100, le=100000)
     stat_return_1m: Decimal | None = Field(default=None, ge=-100, le=100000)
     stat_return_3m: Decimal | None = Field(default=None, ge=-100, le=100000)
@@ -511,3 +513,10 @@ class SignalPatch(BaseModel):
     @classmethod
     def _v_strip(cls, v):
         return (v or "").strip() if isinstance(v, str) else v
+
+
+class SignalSharePatch(BaseModel):
+    """信号源分成台账：标记线下结算 / 恢复未结算。"""
+
+    status: Literal["accrued", "settled"]
+    note: str | None = Field(default=None, max_length=200)

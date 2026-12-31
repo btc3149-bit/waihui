@@ -12,6 +12,7 @@ const routes = [
       { path: 'admin/tenants', component: () => import('./views/admin/Tenants.vue'), meta: { roles: ['super_admin'], title: '租户管理' } },
       { path: 'admin/catalog', component: () => import('./views/admin/Catalog.vue'), meta: { roles: ['super_admin'], title: '接入管理' } },
       { path: 'admin/signals', component: () => import('./views/admin/Signals.vue'), meta: { roles: ['super_admin'], title: '信号源管理' } },
+      { path: 'admin/signal-shares', component: () => import('./views/admin/SignalShares.vue'), meta: { roles: ['super_admin'], title: '信号源分成' } },
       { path: 'admin/ledger', component: () => import('./views/admin/PlatformLedger.vue'), meta: { roles: ['super_admin'], title: '全局台账' } },
       { path: 'admin/settlements', component: () => import('./views/admin/PlatformSettlements.vue'), meta: { roles: ['super_admin'], title: '平台结算' } },
       { path: 'admin/rules', component: () => import('./views/admin/Rules.vue'), meta: { roles: ['super_admin'], title: '平台参数模板' } },

@@ -161,7 +161,7 @@ def test_signal_validation_and_conflicts(client):
     # PATCH 改 code 撞已有 → 409；PATCH 不存在 → 404
     sid = r.json()["id"]
     assert client.patch(f"/api/v1/platform/signals/{sid}", json={"code": "alpha-1x"}, headers=ha).status_code == 200
-    r2 = client.post("/api/v1/platform/signals", json={**ok, "code": "beta-1"}, headers=ha).json()
+    r2 = client.post("/api/v1/platform/signals", json={**ok, "code": "beta-1", "master_account": "M-20002"}, headers=ha).json()
     assert client.patch(f"/api/v1/platform/signals/{r2['id']}", json={"code": "alpha-1x"}, headers=ha).status_code == 409
     assert client.patch("/api/v1/platform/signals/99999", json={"name": "x"}, headers=ha).status_code == 404
     assert client.delete("/api/v1/platform/signals/99999", headers=ha).status_code == 404
