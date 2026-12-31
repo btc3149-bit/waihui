@@ -318,4 +318,5 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 - 生产环境（`APP_ENV=production`）默认关闭 API 文档 `/docs` `/redoc` `/openapi.json`，确需开启在 `backend/.env` 设 `DOCS_ENABLED=1`；启动强制校验 `DATABASE_URL` / `DATABASE_APP_URL`（缺了 RLS 会静默回落 superuser）/ `JWT_SECRET` / 合法 Fernet `PAYOUT_ENC_KEY`，`seed` 在非开发环境必须显式提供合规 `ADMIN_PASSWORD`。请求体上限默认 5 MiB（`MAX_BODY_BYTES` 可调）。
 - 自动备份：本机计划任务 `ForexBackup`（每日 03:15，脚本 `scripts/local-backup.ps1`，口令在本机 `%USERPROFILE%\.capy\work\updusk_backup_pass.txt` 与用户环境变量 `BACKUP_PASSPHRASE`，备份在 `backups/`，已恢复演练）；R2 异地备份已打通（API token `updusk-r2-backup` + rclone remote `r2updusk`，加密备份自动上传 `updusk-backups/forex/`，见 `docs/Cloudflare部署方案.md` §8.3）。
 - 上线检查清单见 [`docs/上线检查清单.md`](docs/上线检查清单.md)。
+- 项目交接总览见 [`docs/交接文档.md`](docs/交接文档.md)（架构、部署发布、测试方法、密钥位置、操作手册、已知限制与接手清单）。
 - 合规四条与《风险与边界》见方案文档第六、十章。
