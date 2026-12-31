@@ -115,6 +115,17 @@ powershell -ExecutionPolicy Bypass -File windows\register_task.ps1 -ConnectorDir
 要点：试玩号只有赠金入账，联调时接入实例的 `comment_regex = (?i)D-trial`、`investor_login_regex = ([0-9a-f]{8,})` 把赠金流水映射成「投资者账户」；真实 PAMM 业绩费注释按券商实际格式配正则即可。
 本次用的是终端**附着模式**（不设 `MT5_MASTER_PASSWORD`，终端已人工登录，附后校验 login/server 一致），见 §3 说明。
 
+## 生产边缘实机联调（2026-12-31，Claude Code）
+
+在**线上主系统 https://updusk.com** 上用真实试玩账号（`Exness-MT5Trial5` / `278173354`，终端 `C:\Program Files\MetaTrader 5b`，已登录，附着模式不设密码）复验零配置全链路，联调数据用完已精确清理（生产库恢复基线）：
+
+1. 线上后台 API：临时券商 `Exness`（code `exness`）→ 临时租户 `mt5e2e` + 团队长 `mt5e2e_leader` → 会员 `mt5e2e_u1` → `POST /platform/connections` 建实例 `MT5E2E-Exness-278173354`（`mt5_server=Exness-MT5Trial5`、费率 0.20、`comment_regex=(?i)D-trial`、`investor_login_regex=([0-9a-f]{8,})`）并 `issue_key`。
+2. connector 本机配置只留 `terminal_path` + `api_base_url=https://updusk.com` + `use_server_config = true`，API Key 只经环境变量传入：`check` 返回 `whoami`（租户 `mt5e2e`），并打印「已加载后台接入实例」。
+3. `push --period 2026-12 --dry-run`：附着终端实读 55 条成交 → 识别 1 位投资者 `cbb7c1a8e86041`（赠金 `D-trial-USD-cbb7c1a8e86041`）→ 业绩费 10000、`net_profit=50000`。
+4. 团队长 `POST /accounts` 挂载 `Exness / cbb7c1a8e86041` → 真实 `push` 成功：线上结算单 `#6`（`source=mt5`、`external_ref=mt5:Exness:278173354:2026-12`），自动算周期：池 10000 → 级差 1800 → 残差 8200，月结单 payable 1800。
+5. 重推同周期返回「该周期结算单已存在（#6），幂等跳过」；`GET /platform/connections` 看到 `last_seen_at`、`last_push_at`、`last_push_period=2026-12` 均已刷新。
+6. 清理：删除临时结算单/明细/计酬/结转/月结单/周期汇总、挂载账户、会员/团队长、接入实例（凭证吊销）、临时租户与券商、9 条审计；逐表核对生产库计数与最大 id 与联调前完全一致。
+
 ## 本机联调（不连 MT5）
 
 解析器和推送客户端不依赖 MT5，可直接测：
