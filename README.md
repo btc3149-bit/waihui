@@ -274,6 +274,6 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 - 部署产物已在本地验证：`scripts/backup.sh`（备份自检 PGDMP、108KB 含全部表）→ 删表破坏 → `scripts/restore.sh` 恢复后 21 张表、20 条 RLS 策略、admin 均回来；`docker compose up --build` 部署演练已走通（192.7s 构建，seed → migrate_rls → uvicorn、`/health`、前端、最小闭环、RLS 直连、备份恢复均通过），`migrate_rls` 重复执行幂等（exit 0，20 条策略）。
 - 登录防爆破计数是进程内内存计数（单 worker 够用；多 worker 时各自计数，重启清零）；计数表容量上限 10000（超限先清过期键再丢最早插入）。
 - 生产环境（`APP_ENV=production`）默认关闭 API 文档 `/docs` `/redoc` `/openapi.json`，确需开启在 `backend/.env` 设 `DOCS_ENABLED=1`；启动强制校验 `DATABASE_URL` / `DATABASE_APP_URL`（缺了 RLS 会静默回落 superuser）/ `JWT_SECRET` / 合法 Fernet `PAYOUT_ENC_KEY`，`seed` 在非开发环境必须显式提供合规 `ADMIN_PASSWORD`。请求体上限默认 5 MiB（`MAX_BODY_BYTES` 可调）。
-- 自动备份：本机计划任务 `ForexBackup`（每日 03:15，脚本 `scripts/local-backup.ps1`，口令在本机 `%USERPROFILE%\.capy\work\updusk_backup_pass.txt` 与用户环境变量 `BACKUP_PASSPHRASE`，备份在 `backups/`，已恢复演练）；R2 异地备份待建 R2 API Token 后配 rclone remote `r2updusk` 自动上传（见 `docs/Cloudflare部署方案.md` §8.3）。
+- 自动备份：本机计划任务 `ForexBackup`（每日 03:15，脚本 `scripts/local-backup.ps1`，口令在本机 `%USERPROFILE%\.capy\work\updusk_backup_pass.txt` 与用户环境变量 `BACKUP_PASSPHRASE`，备份在 `backups/`，已恢复演练）；R2 异地备份已打通（API token `updusk-r2-backup` + rclone remote `r2updusk`，加密备份自动上传 `updusk-backups/forex/`，见 `docs/Cloudflare部署方案.md` §8.3）。
 - 上线检查清单见 [`docs/上线检查清单.md`](docs/上线检查清单.md)。
 - 合规四条与《风险与边界》见方案文档第六、十章。

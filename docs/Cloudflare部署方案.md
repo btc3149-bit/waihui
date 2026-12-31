@@ -12,7 +12,7 @@
   VPS 只跑数据与逻辑（Postgres + uvicorn），配置要求降到 **1C2G 起步**、可以没有公网 IP（NAT VPS 即可），从而少花钱。
 - 硬要求：**整个项目的性能不能降低**（见 §4 逐项分析）。
 - **当前状态（2026-12-30，2026-12-31 上线前加固）**：已按本方案上线 `https://updusk.com`；origin 暂为本机 Windows（登录自启任务 `ForexDockerPg` → `ForexLocalServer` → `ForexCloudflared`），VPS 到位后按 §7 用 `docker compose` 接管，Cloudflare 侧无需改动。
-  2026-12-31 加固：Worker 部署安全响应头（静态资源 4 项安全头 + API 路径 5 项安全头）、zone 开启 HSTS、本机每日自动加密备份 `ForexBackup` 落地并完成恢复演练（见 §8）；**R2 异地备份待糯糯在后台建 R2 API Token**（见 §8 末）。
+  2026-12-31 加固：Worker 部署安全响应头（静态资源 4 项安全头 + API 路径 5 项安全头）、zone 开启 HSTS、本机每日自动加密备份 `ForexBackup` 落地并完成恢复演练（见 §8）；**R2 异地备份已打通**：API token `updusk-r2-backup`（仅 R2 Bucket Item 读/写）已建，本机 rclone remote `r2updusk` 已配置并实测上传（见 §8.3）。
 
 ## 2. 架构
 
@@ -94,7 +94,7 @@ Worker 代理是流式透传（不缓冲重写 body），不会把响应变慢�
 | 区域设置 | Always Use HTTPS = on；Min TLS = 1.2；SSL/TLS 模式 = Full (strict)；Brotli / HTTP3 / TLS1.3 已开；**Browser Integrity Check = off**（它按浏览器签名拦 `Python-urllib` 默认 UA：MT5 connector / wallet_signer 会收到 403 error 1010，已实测并关闭）；**HSTS = on**（`security_header.strict_transport_security`：`max_age=15552000`（180 天）、`include_subdomains=true`、`preload=false`、`nosniff=true` → 响应带 `Strict-Transport-Security: max-age=15552000; includeSubDomains`） |
 | 限流 | 规则 `waihui-login-rate-limit`（phase `http_ratelimit`，kind zone，enabled）：`POST /api/v1/auth/login` 每 **10 秒 5 次** → block 10 秒（Free 套餐只允许 period=10 / mitigation=10；characteristics 为 `ip.src` + `cf.colo.id`——Free 套餐要求带 colo 维度，效果仍是按客户端 IP）；与应用的用户名锁定互补。实测同一 IP 连续第 6 次起返回 429 |
 | API 文档 | 生产环境（`APP_ENV=production` 且未设 `DOCS_ENABLED=1`）后端默认关闭 `/docs`、`/redoc`、`/openapi.json`（返回 404）；Worker 仍保留这三条代理路由，后端 404 原样透传。临时需要 Swagger 时在 `backend/.env` 设 `DOCS_ENABLED=1` 并重启服务（用完去掉） |
-| R2 | 桶 `updusk-backups` 已存在（2026-12-30 建）；**R2 API Token 尚未创建**（现有本机 rclone 的 `r2:` remote 属于另一个账号，访问本桶 403，不可复用），详见 §8 末 |
+| R2 | 桶 `updusk-backups` 已存在（2026-12-30 建）；API token `updusk-r2-backup` + 本机 rclone remote `r2updusk` 已配置，备份自动上传至 `updusk-backups/forex/`（见 §8.3）；旧 `r2:` remote 属另一账号不可复用 |
 
 > 管理工作 token 只存本机，不入库；所有改动都可以用 Cloudflare API 复现（控制台同样可改）。
 >
@@ -164,7 +164,7 @@ docker compose up -d --build      # 升级（git pull 后）
 docker compose logs -f cloudflared
 ```
 
-## 8. 备份（本机已自动落地；R2 异地待建 token）
+## 8. 备份（本机自动备份 + R2 异地备份均已落地）
 
 ### 8.1 当前 origin = 本机 Windows（已落地，2026-12-31）
 
@@ -201,14 +201,13 @@ BACKUP_PASSPHRASE='<备份口令>' PG_CONTAINER=forex-db BACKUP_DIR=/var/backups
 - 恢复步骤同 `部署文档.md` §4（`scripts/restore.sh`），下载 R2 里的 `.dump.enc` 再恢复。
 - 不设 `R2_REMOTE` 或没装 rclone 时脚本会跳过上传，只做本地备份。
 
-### 8.3 R2 异地备份现状（待糯糯建 token）
+### 8.3 R2 异地备份现状（已打通，2026-12-31）
 
-- 桶 `updusk-backups` 已存在（2026-12-30 建，当前为空）。
-- **阻塞点**：该账号下还没有 R2 S3 凭证（Access Key ID / Secret Access Key）。本机 rclone 里已有的 `r2:` remote 的 endpoint 指向**另一个账号**（`e6eae7…`），拿它访问 `updusk-backups` 返回 403 AccessDenied，不可复用；scoped 管理 token `updusk-deploy` 没有创建 R2 token 的权限（API 权限不足），需在 Cloudflare 后台手工创建。
-- 创建步骤：Cloudflare 后台 → **R2 → Manage R2 API Tokens → Create API Token**（权限 Object Read & Write，可限定桶 `updusk-backups`）→ 记下 Access Key ID / Secret Access Key（只填本机 rclone，不写进仓库/文档/聊天）。
-- 本机配置 rclone remote（**名称必须是 `r2updusk`**）：`type=s3`、`provider=Cloudflare`、`endpoint=https://a99e8d93b6ba53f47b6fb5705514bbd2.r2.cloudflarestorage.com`、`region=auto`、`access_key_id` / `secret_access_key` 填上一步的值（用 `rclone config` 交互输入，避免把 secret 留在命令历史里）。
+- 桶 `updusk-backups` 已存在（2026-12-30 建）。
+- **已配置（2026-12-31）**：用账号用户的原始 API token 经 `POST /user/tokens` 创建了 `updusk-r2-backup`（权限组仅 `Workers R2 Storage Bucket Item Read` + `Write`，作用域账号 a99e…）；R2 的 S3 凭证 = `Access Key ID: token id`、`Secret Access Key: sha256(token value)`，已写入仅本机文件 `C:/Users/76953/.capy/work/updusk_r2_token.json` 与 rclone remote **`r2updusk`**（`C:/Users/76953/AppData/Roaming/rclone/rclone.conf`，含 `no_check_bucket = true`——不加的话 rclone 上传前会尝试 CreateBucket 被 403 拒绝）。旧 `r2:` remote 属另一账号不可复用。
+- 若日后要重配：Cloudflare 后台 → **R2 → Manage R2 API Tokens** 或再走 `POST /user/tokens`（permission_groups 同上）→ 把 id 与 sha256(value) 填入 `r2updusk` remote。
 - 配好后**无需改任何东西**：`scripts/local-backup.ps1 run` 发现 rclone 里存在名为 `r2updusk` 的 remote 时，自动以 `R2_REMOTE=r2updusk:updusk-backups/forex` 调 `backup.sh` 上传（也可用 `-R2Remote` 或环境变量 `FOREX_R2_REMOTE` 显式指定）；上传失败只告警，不影响本地备份判成功。
-- 验证：`rclone ls r2updusk:updusk-backups/forex` 能看到 `forex-*.dump.enc`。
+- 验证（已实测 2026-12-31）：`scripts/local-backup.ps1 run` 输出「已上传 R2：r2updusk:updusk-backups/forex/forex-20261231-100756.dump.enc」，`rclone ls r2updusk:updusk-backups/forex` 可见 108.2 KB 加密备份。
 
 ## 9. 费用（估算）
 
