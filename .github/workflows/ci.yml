@@ -35,7 +35,7 @@ jobs:
       JWT_SECRET: ci-only-jwt-secret-not-for-production-0123456789abcdef
       PAYOUT_ENC_KEY: Zc9yHcIek9_9Kxqt5cFxzbEqWkzrn283TJgr0VPH4uE=
       ADMIN_USERNAME: admin
-      ADMIN_PASSWORD: admin-ci-pass
+      ADMIN_PASSWORD: ci-admin-pass1
       PYTHONUTF8: "1"
     defaults:
       run:
