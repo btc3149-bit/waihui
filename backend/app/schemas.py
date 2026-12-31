@@ -349,3 +349,163 @@ class ExchangePatch(BaseModel):
             if c not in EXCHANGE_PAYOUT_CHAINS:
                 raise ValueError(f"打款链只能是：{' / '.join(EXCHANGE_PAYOUT_CHAINS)}")
         return list(dict.fromkeys(v))
+
+
+# ============ 信号源（步骤 2） ============
+SIGNAL_STATUSES = ("draft", "raising", "running", "paused", "offline")
+SIGNAL_RISK_LEVELS = ("low", "medium", "high")
+SIGNAL_PROVIDERS = ("platform", "third_party", "other")
+
+
+def _clean_str_list(v: list[str], *, max_items: int, max_len: int = 24) -> list[str]:
+    out: list[str] = []
+    for x in v:
+        s = (x or "").strip()
+        if not s:
+            continue
+        if len(s) > max_len:
+            raise ValueError(f"单项长度不能超过 {max_len} 个字符")
+        if s not in out:
+            out.append(s)
+    if len(out) > max_items:
+        raise ValueError(f"最多 {max_items} 项")
+    return out
+
+
+class _SignalFields(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    code: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    status: Literal["draft", "raising", "running", "paused", "offline"] = "draft"
+    broker_id: int | None = None
+    master_account: str = Field(default="", max_length=64)
+    pamm_url: str = Field(default="", max_length=500)
+    logo_url: str = Field(default="", max_length=500)
+    provider: Literal["platform", "third_party", "other"] = "platform"
+    provider_name: str = Field(default="", max_length=80)
+    strategy_type: str = Field(default="", max_length=40)
+    symbols: list[str] = Field(default_factory=list, max_length=20)
+    risk_level: Literal["low", "medium", "high"] = "medium"
+    start_date: str = Field(default="", max_length=10)
+    min_follow_amount: Decimal = Field(default=Decimal("0"), ge=0, le=Decimal("1000000000"))
+    fee_note: str = Field(default="", max_length=300)
+    summary: str = Field(default="", max_length=300)
+    description: str = Field(default="", max_length=4000)
+    notice: str = Field(default="", max_length=4000)
+    tags: list[str] = Field(default_factory=list, max_length=10)
+    sort_order: int = Field(default=0, ge=-100000, le=100000)
+    # 业绩（人工录入兜底；步骤 3 接入自动计算）
+    stat_return_total: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_return_1m: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_return_3m: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_return_6m: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_return_12m: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_max_drawdown: Decimal | None = Field(default=None, ge=0, le=100)
+    stat_win_rate: Decimal | None = Field(default=None, ge=0, le=100)
+    stat_running_days: int | None = Field(default=None, ge=0, le=100000)
+    stat_followers: int | None = Field(default=None, ge=0, le=100000000)
+    stat_aum: Decimal | None = Field(default=None, ge=0, le=Decimal("1000000000000"))
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _v_sig_code(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("pamm_url", "logo_url")
+    @classmethod
+    def _v_sig_url(cls, v: str) -> str:
+        return _check_url(v.strip())
+
+    @field_validator("start_date")
+    @classmethod
+    def _v_start_date(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v and not re.match(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", v):
+            raise ValueError("运行起始日格式必须为 YYYY-MM-DD")
+        return v
+
+    @field_validator("symbols")
+    @classmethod
+    def _v_symbols(cls, v: list[str]) -> list[str]:
+        return _clean_str_list(v, max_items=20)
+
+    @field_validator("tags")
+    @classmethod
+    def _v_tags(cls, v: list[str]) -> list[str]:
+        return _clean_str_list(v, max_items=10, max_len=20)
+
+    @field_validator("master_account", "provider_name", "strategy_type")
+    @classmethod
+    def _v_strip(cls, v: str) -> str:
+        return (v or "").strip()
+
+
+class SignalIn(_SignalFields):
+    pass
+
+
+class SignalPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    code: str | None = Field(default=None, min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    status: Literal["draft", "raising", "running", "paused", "offline"] | None = None
+    broker_id: int | None = None
+    master_account: str | None = Field(default=None, max_length=64)
+    pamm_url: str | None = Field(default=None, max_length=500)
+    logo_url: str | None = Field(default=None, max_length=500)
+    provider: Literal["platform", "third_party", "other"] | None = None
+    provider_name: str | None = Field(default=None, max_length=80)
+    strategy_type: str | None = Field(default=None, max_length=40)
+    symbols: list[str] | None = Field(default=None, max_length=20)
+    risk_level: Literal["low", "medium", "high"] | None = None
+    start_date: str | None = Field(default=None, max_length=10)
+    min_follow_amount: Decimal | None = Field(default=None, ge=0, le=Decimal("1000000000"))
+    fee_note: str | None = Field(default=None, max_length=300)
+    summary: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=4000)
+    notice: str | None = Field(default=None, max_length=4000)
+    tags: list[str] | None = Field(default=None, max_length=10)
+    sort_order: int | None = Field(default=None, ge=-100000, le=100000)
+    stat_return_total: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_return_1m: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_return_3m: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_return_6m: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_return_12m: Decimal | None = Field(default=None, ge=-100, le=100000)
+    stat_max_drawdown: Decimal | None = Field(default=None, ge=0, le=100)
+    stat_win_rate: Decimal | None = Field(default=None, ge=0, le=100)
+    stat_running_days: int | None = Field(default=None, ge=0, le=100000)
+    stat_followers: int | None = Field(default=None, ge=0, le=100000000)
+    stat_aum: Decimal | None = Field(default=None, ge=0, le=Decimal("1000000000000"))
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _v_sig_code(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("pamm_url", "logo_url")
+    @classmethod
+    def _v_sig_url(cls, v):
+        return _check_url(v.strip()) if isinstance(v, str) else v
+
+    @field_validator("start_date")
+    @classmethod
+    def _v_start_date(cls, v):
+        if v is None:
+            return v
+        v = v.strip()
+        if v and not re.match(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", v):
+            raise ValueError("运行起始日格式必须为 YYYY-MM-DD")
+        return v
+
+    @field_validator("symbols")
+    @classmethod
+    def _v_symbols(cls, v):
+        return _clean_str_list(v, max_items=20) if v is not None else v
+
+    @field_validator("tags")
+    @classmethod
+    def _v_tags(cls, v):
+        return _clean_str_list(v, max_items=10, max_len=20) if v is not None else v
+
+    @field_validator("master_account", "provider_name", "strategy_type")
+    @classmethod
+    def _v_strip(cls, v):
+        return (v or "").strip() if isinstance(v, str) else v

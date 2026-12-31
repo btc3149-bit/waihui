@@ -54,6 +54,7 @@ const MENUS = {
   super_admin: [
     { path: '/admin/tenants', label: '租户管理' },
     { path: '/admin/catalog', label: '接入管理' },
+    { path: '/admin/signals', label: '信号源管理' },
     { path: '/admin/ledger', label: '全局台账' },
     { path: '/admin/settlements', label: '平台结算' },
     { path: '/admin/rules', label: '平台参数模板' },
@@ -64,6 +65,7 @@ const MENUS = {
   tenant_leader: [
     { path: '/tenant/overview', label: '子端概览' },
     { path: '/tenant/catalog', label: '券商与交易所' },
+    { path: '/tenant/signals', label: '信号源广场' },
     { path: '/tenant/members', label: '归属树' },
     { path: '/tenant/accounts', label: '交易账户' },
     { path: '/tenant/settlements', label: '结算接入' },
@@ -74,6 +76,7 @@ const MENUS = {
   promoter: [
     { path: '/member/ledger', label: '我的账单' },
     { path: '/member/catalog', label: '券商与交易所' },
+    { path: '/member/signals', label: '信号源广场' },
     { path: '/member/team', label: '我的团队' },
     { path: '/member/address', label: '收款地址' },
     { path: '/member/accounts', label: '我的账户' },

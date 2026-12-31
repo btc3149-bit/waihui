@@ -1,0 +1,256 @@
+"""信号源（步骤 2）：平台超管上架/维护，全平台成员（团队长/推广员）在信号源广场浏览与查看详情。
+
+- 读接口 `/catalog/signals`、`/catalog/signals/{id}`：已登录用户可见；只暴露上架状态
+  （raising / running / paused），草稿（draft）与已下线（offline）仅超管后台可见。
+- 管理接口 `/platform/signals`：仅平台超管（get_admin_db 绕过 RLS），写审计 `signal.*`。
+- 会员「选择信号源」= 跳转信号源绑定的券商 PAMM 分享链接（pamm_url），本模块只负责展示与校验。
+- 数据库层 RLS 对 forex_app 只开放 SELECT（见 migrations/001_rls.sql）。
+"""
+from decimal import Decimal
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ..database import get_admin_db
+from ..deps import audit, get_current_user, require_super_admin
+from ..models import Broker, SignalSource, User
+from ..schemas import SignalIn, SignalPatch
+
+router = APIRouter(tags=["signals"])
+
+# 三端可见状态（草稿、已下线不对成员展示）
+PUBLIC_STATUSES = ("raising", "running", "paused")
+
+STAT_FIELDS = (
+    "stat_return_total",
+    "stat_return_1m",
+    "stat_return_3m",
+    "stat_return_6m",
+    "stat_return_12m",
+    "stat_max_drawdown",
+    "stat_win_rate",
+    "stat_running_days",
+    "stat_followers",
+    "stat_aum",
+)
+
+
+def _dec_str(v: Decimal | None) -> str | None:
+    return None if v is None else str(v)
+
+
+def _broker_brief(b: Broker | None) -> dict | None:
+    if b is None:
+        return None
+    return {
+        "id": b.id,
+        "name": b.name,
+        "code": b.code,
+        "logo_url": b.logo_url or "",
+        "website": b.website or "",
+        "access_modes": b.access_modes or [],
+    }
+
+
+def _signal_out(s: SignalSource, broker: Broker | None) -> dict:
+    return {
+        "id": s.id,
+        "code": s.code,
+        "name": s.name,
+        "status": s.status,
+        "broker_id": s.broker_id,
+        "broker": _broker_brief(broker),
+        "master_account": s.master_account or "",
+        "pamm_url": s.pamm_url or "",
+        "logo_url": s.logo_url or "",
+        "provider": s.provider,
+        "provider_name": s.provider_name or "",
+        "strategy_type": s.strategy_type or "",
+        "symbols": s.symbols or [],
+        "risk_level": s.risk_level,
+        "start_date": s.start_date or "",
+        "min_follow_amount": _dec_str(s.min_follow_amount) if s.min_follow_amount is not None else "0",
+        "fee_note": s.fee_note or "",
+        "summary": s.summary or "",
+        "description": s.description or "",
+        "notice": s.notice or "",
+        "tags": s.tags or [],
+        "sort_order": s.sort_order,
+        "stats_source": s.stats_source or "none",
+        "stats_updated_at": s.stats_updated_at.isoformat() if s.stats_updated_at else None,
+        "stats": {
+            "return_total": _dec_str(s.stat_return_total),
+            "return_1m": _dec_str(s.stat_return_1m),
+            "return_3m": _dec_str(s.stat_return_3m),
+            "return_6m": _dec_str(s.stat_return_6m),
+            "return_12m": _dec_str(s.stat_return_12m),
+            "max_drawdown": _dec_str(s.stat_max_drawdown),
+            "win_rate": _dec_str(s.stat_win_rate),
+            "running_days": s.stat_running_days,
+            "followers": s.stat_followers,
+            "aum": _dec_str(s.stat_aum),
+        },
+        "has_stats": any(getattr(s, f) is not None for f in STAT_FIELDS),
+        "equity_curve": s.equity_curve or [],
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+        "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+    }
+
+
+def _brokers_map(db: Session, items: list[SignalSource]) -> dict[int, Broker]:
+    ids = {s.broker_id for s in items if s.broker_id is not None}
+    if not ids:
+        return {}
+    return {b.id: b for b in db.scalars(select(Broker).where(Broker.id.in_(ids))).all()}
+
+
+def _validate_signal_state(db: Session, data: dict) -> None:
+    """上架（非草稿）前的基本要求：必须绑定存在的券商 + 合法的 PAMM 分享链接。"""
+    status = data.get("status", "draft")
+    broker_id = data.get("broker_id")
+    pamm_url = (data.get("pamm_url") or "").strip()
+    if broker_id is not None:
+        if db.get(Broker, broker_id) is None:
+            raise HTTPException(status_code=400, detail="所属券商不存在")
+    if status != "draft":
+        if broker_id is None:
+            raise HTTPException(status_code=400, detail="上架前必须选择所属券商")
+        if not pamm_url:
+            raise HTTPException(status_code=400, detail="上架前必须填写 PAMM 分享链接")
+
+
+# ============ 三端只读（已登录即可） ============
+
+
+@router.get("/catalog/signals")
+def catalog_signals(
+    broker_id: int | None = None,
+    risk_level: str | None = None,
+    status: str | None = None,
+    q: str | None = None,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_admin_db),
+):
+    stmt = select(SignalSource).where(SignalSource.status.in_(PUBLIC_STATUSES))
+    if broker_id is not None:
+        stmt = stmt.where(SignalSource.broker_id == broker_id)
+    if risk_level in ("low", "medium", "high"):
+        stmt = stmt.where(SignalSource.risk_level == risk_level)
+    if status in PUBLIC_STATUSES:
+        stmt = stmt.where(SignalSource.status == status)
+    if q and q.strip():
+        kw = f"%{q.strip()[:40]}%"
+        stmt = stmt.where(
+            or_(
+                SignalSource.name.ilike(kw),
+                SignalSource.code.ilike(kw),
+                SignalSource.strategy_type.ilike(kw),
+                SignalSource.summary.ilike(kw),
+            )
+        )
+    stmt = stmt.order_by(SignalSource.sort_order, SignalSource.id)
+    rows = db.scalars(stmt).all()
+    bmap = _brokers_map(db, rows)
+    return [_signal_out(s, bmap.get(s.broker_id)) for s in rows]
+
+
+@router.get("/catalog/signals/{signal_id}")
+def catalog_signal_detail(
+    signal_id: int,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_admin_db),
+):
+    s = db.get(SignalSource, signal_id)
+    if s is None or s.status not in PUBLIC_STATUSES:
+        raise HTTPException(status_code=404, detail="信号源不存在或未上架")
+    broker = db.get(Broker, s.broker_id) if s.broker_id is not None else None
+    return _signal_out(s, broker)
+
+
+# ============ 超管管理 ============
+
+
+@router.get("/platform/signals")
+def platform_signals(_admin: User = Depends(require_super_admin), db: Session = Depends(get_admin_db)):
+    rows = db.scalars(select(SignalSource).order_by(SignalSource.sort_order, SignalSource.id)).all()
+    bmap = _brokers_map(db, rows)
+    return [_signal_out(s, bmap.get(s.broker_id)) for s in rows]
+
+
+@router.post("/platform/signals")
+def create_signal(body: SignalIn, admin: User = Depends(require_super_admin), db: Session = Depends(get_admin_db)):
+    data = body.model_dump()
+    if db.scalar(select(SignalSource.id).where(SignalSource.code == data["code"])) is not None:
+        raise HTTPException(status_code=409, detail="信号源编号已存在")
+    _validate_signal_state(db, data)
+    row = SignalSource(**data)
+    has_stat = any(data.get(f) is not None for f in STAT_FIELDS)
+    row.stats_source = "manual" if has_stat else "none"
+    row.stats_updated_at = datetime.now(timezone.utc) if has_stat else None
+    db.add(row)
+    try:
+        db.flush()
+    except IntegrityError as exc:  # 并发同编号：唯一约束兜底
+        db.rollback()
+        raise HTTPException(status_code=409, detail="信号源编号已存在") from exc
+    audit(db, None, admin.id, "signal.create", f"code={row.code} name={row.name} status={row.status}")
+    db.commit()
+    db.refresh(row)
+    broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
+    return _signal_out(row, broker)
+
+
+@router.patch("/platform/signals/{signal_id}")
+def update_signal(
+    signal_id: int,
+    body: SignalPatch,
+    admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    row = db.get(SignalSource, signal_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="信号源不存在")
+    data = body.model_dump(exclude_unset=True)
+    if "code" in data and data["code"] != row.code:
+        if db.scalar(
+            select(SignalSource.id).where(SignalSource.code == data["code"], SignalSource.id != signal_id)
+        ) is not None:
+            raise HTTPException(status_code=409, detail="信号源编号已存在")
+    # 用合并后的状态校验上架要求（例如单独 PATCH status=running 时也要有券商和 PAMM 链接）
+    merged = {
+        "status": data.get("status", row.status),
+        "broker_id": data.get("broker_id", row.broker_id),
+        "pamm_url": data.get("pamm_url", row.pamm_url),
+    }
+    _validate_signal_state(db, merged)
+    for k, v in data.items():
+        setattr(row, k, v)
+    if any(f in data for f in STAT_FIELDS):
+        row.stats_source = "manual" if any(getattr(row, f) is not None for f in STAT_FIELDS) else "none"
+        row.stats_updated_at = datetime.now(timezone.utc) if row.stats_source == "manual" else None
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="信号源编号已存在") from exc
+    changed = ",".join(sorted(data.keys()))
+    audit(db, None, admin.id, "signal.update", f"id={signal_id} code={row.code} status={row.status} fields={changed}")
+    db.commit()
+    db.refresh(row)
+    broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
+    return _signal_out(row, broker)
+
+
+@router.delete("/platform/signals/{signal_id}")
+def delete_signal(signal_id: int, admin: User = Depends(require_super_admin), db: Session = Depends(get_admin_db)):
+    row = db.get(SignalSource, signal_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="信号源不存在")
+    code, name = row.code, row.name
+    db.delete(row)
+    audit(db, None, admin.id, "signal.delete", f"id={signal_id} code={code} name={name}")
+    db.commit()
+    return {"deleted": signal_id}

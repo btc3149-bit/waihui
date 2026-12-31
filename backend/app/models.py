@@ -396,3 +396,51 @@ class Exchange(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SignalSource(Base):
+    """信号源（平台级目录，仅平台超管上架/维护，全平台成员可见）。
+
+    会员「选择信号源」= 跳转到信号源绑定的券商 PAMM 分享链接（pamm_url，外部页面）。
+    master_account 用于后续按结算流水自动聚合业绩（步骤 3）；业绩字段先预留并支持人工录入兜底。
+    """
+
+    __tablename__ = "signal_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | raising | running | paused | offline
+    broker_id: Mapped[int | None] = mapped_column(ForeignKey("brokers.id"), nullable=True, index=True)
+    master_account: Mapped[str] = mapped_column(String(64), default="")
+    pamm_url: Mapped[str] = mapped_column(String(500), default="")
+    logo_url: Mapped[str] = mapped_column(String(500), default="")
+    provider: Mapped[str] = mapped_column(String(16), default="platform")  # platform | third_party | other
+    provider_name: Mapped[str] = mapped_column(String(80), default="")
+    strategy_type: Mapped[str] = mapped_column(String(40), default="")
+    symbols: Mapped[list] = mapped_column(JSON, default=list)
+    risk_level: Mapped[str] = mapped_column(String(8), default="medium")  # low | medium | high
+    start_date: Mapped[str] = mapped_column(String(10), default="")  # YYYY-MM-DD
+    min_follow_amount: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("0"))
+    fee_note: Mapped[str] = mapped_column(String(300), default="")
+    summary: Mapped[str] = mapped_column(String(300), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    notice: Mapped[str] = mapped_column(Text, default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # 业绩（步骤 3 自动计算；stats_source = none | manual | auto）
+    stat_return_total: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    stat_return_1m: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    stat_return_3m: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    stat_return_6m: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    stat_return_12m: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    stat_max_drawdown: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    stat_win_rate: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    stat_running_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stat_followers: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    stat_aum: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
+    stats_source: Mapped[str] = mapped_column(String(16), default="none")
+    stats_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    equity_curve: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

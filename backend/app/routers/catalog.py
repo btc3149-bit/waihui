@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_admin_db
 from ..deps import audit, get_current_user, require_super_admin
-from ..models import Broker, Exchange, User
+from ..models import Broker, Exchange, SignalSource, User
 from ..schemas import BrokerIn, BrokerPatch, ExchangeIn, ExchangePatch
 
 router = APIRouter(tags=["catalog"])
@@ -128,6 +128,8 @@ def delete_broker(broker_id: int, admin: User = Depends(require_super_admin), db
     row = db.get(Broker, broker_id)
     if row is None:
         raise HTTPException(status_code=404, detail="券商不存在")
+    if db.scalar(select(SignalSource.id).where(SignalSource.broker_id == broker_id).limit(1)) is not None:
+        raise HTTPException(status_code=409, detail="该券商下存在信号源，不能删除（可改为停用）")
     code, name = row.code, row.name
     db.delete(row)
     audit(db, None, admin.id, "catalog.broker.delete", f"id={broker_id} code={code} name={name}")

@@ -2,7 +2,7 @@
 
 > 方案文档：[`docs/方案文档-v2.md`](docs/方案文档-v2.md)（2026-12-27 拍板稿，v2.0）
 > 线上地址：**https://updusk.com**（Cloudflare Workers Static Assets 前端 + Cloudflare Tunnel `api.updusk.com` → origin；部署见 [`docs/Cloudflare部署方案.md`](docs/Cloudflare部署方案.md)；当前 origin 为本机 Windows 的 uvicorn + PostgreSQL）
-> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；后端 122 项（含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项）、connector 21 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
+> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；另有平台接入目录（券商/交易所，超管维护、三端可见）+ 信号源管理 / 信号源广场 / 信号源详情；后端 125 项（含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项）、connector 21 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
 
 ## 一句话
 
@@ -30,7 +30,7 @@ backend/               FastAPI + SQLAlchemy 2 + PostgreSQL（一期 MVP 模块 1
     migrate_rls.py     RLS 加固迁移（创建 forex_app 角色 + RLS 策略）
     docker-entrypoint.sh  容器启动：seed → migrate_rls → uvicorn
   migrations/          SQL 迁移（001_rls.sql / 002_rls_revert.sql）
-  tests/               pytest（122 项，含 RLS 6 项 / 三期 6 项 / 四期 9 项 / 审计修复回归 19 项 / 密码管理 17 项 / 打磨回归 13 项 / 上线加固 9 项 / 接入目录 3 项；全部在 RLS 生效下运行）
+  tests/               pytest（125 项，含 RLS 6 项 / 三期 6 项 / 四期 9 项 / 审计修复回归 19 项 / 密码管理 17 项 / 打磨回归 13 项 / 上线加固 9 项 / 接入目录 3 项 / 信号源 3 项；全部在 RLS 生效下运行）
 frontend/              Vue3 + Element Plus + Vite 单页应用（按角色自动切换三个端）
   src/views/admin/     总端：租户管理、全局台账、平台结算、参数模板、跨租户风控
   src/views/tenant/    子端：概览、归属树、交易账户、结算接入、台账、打款、计酬参数
@@ -120,7 +120,7 @@ docker compose up -d --build
 - forfeit 没收：除将明细置 `forfeited`、月结单应付清零外，同时作废该周期关联的草稿打款批次与明细，并阻止事后执行。
 - 地址与参数校验：收款地址按链校验格式（TRC20 / EVM），EVM 地址小写归一化后判冲突；租户参数覆盖扩展校验 `tier_rules`、`tier_extra_rates`、`tier_extra_gates`、`matching_rate`、配额下限等字段。
 - 启动与认证：非开发环境未设置 `JWT_SECRET` 时启动直接失败，禁止使用默认密钥。
-- RLS 迁移幂等：`001_rls.sql` 为每条策略加 `DROP POLICY IF EXISTS`，可重复执行；21 张表启用 RLS、共 22 条策略（含 `rule_configs_platform_template_read`、`brokers_read_all`、`exchanges_read_all`）。
+- RLS 迁移幂等：`001_rls.sql` 为每条策略加 `DROP POLICY IF EXISTS`，可重复执行；22 张表启用 RLS、共 23 条策略（含 `rule_configs_platform_template_read`、`brokers_read_all`、`exchanges_read_all`、`signal_sources_read_all`）。
 
 ## USDT 打款三通道（团队长在「USDT 打款」页自选）
 
@@ -235,6 +235,16 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 - **数据库**：`brokers` / `exchanges` 为平台级公共目录表（无 `tenant_id`），RLS 对 `forex_app` 只开放 `SELECT`（写入仅超管走 superuser）；`python -m app.seed_catalog` 幂等写入首批条目（EC Markets、德普 Doo Prime、山海证券 ZFX；交易所 Binance 币安），容器入口自动执行。
 - **首批券商**：EC Markets、德普（Doo Prime）、山海证券（ZFX）——官网/简介为初始默认值，超管可在后台随时修改。
 
+## 信号源（步骤 2）
+
+- **超管后台「信号源管理」**（`/admin/signals`）：新增/编辑/删除、一键上架/下线；字段含名称、编号（唯一、自动小写）、状态（草稿/募集中/运行中/暂停/已下线）、所属券商（来自接入目录）、master 账户、PAMM 分享链接、提供方、策略类型、交易品种、风险等级、运行起始日、最低跟随金额、费用说明、简介/详细介绍/公告、标签、排序；业绩区块支持人工录入兜底。
+- **上架规则**：非草稿状态必须绑定存在的券商并填写合法 `http(s)` PAMM 分享链接（否则 400）；草稿 / 已下线仅后台可见，团队长与会员只看得到 `raising / running / paused`。
+- **信号源广场**：团队长端 `/tenant/signals`、会员端 `/member/signals`——卡片列表 + 筛选（券商 / 风险等级 / 状态 / 关键词），显示状态、风险、券商、策略、简介与业绩摘要（涨红跌绿）；卡片上有「查看详情」与「选择该信号源 ↗」（新窗口跳转券商 PAMM 分享链接）。
+- **信号源详情**（`/signals/:id`，三端可用）：头部（logo、名称、状态、风险、券商、标签）+「选择该信号源（前往券商 PAMM ↗）」按钮；基本情况描述表（编号/提供方/所属券商/master 账户/策略类型/交易品种/运行起始日/最低跟随金额/费用说明/风险等级/状态/详细介绍/公告）；业绩表现卡片（人工录入或后续自动计算的收益率区间、最大回撤、胜率、运行天数、跟单人数/规模；尚未录入时显示占位）。
+- **接口**：读 `GET /api/v1/catalog/signals`（支持 `broker_id` / `risk_level` / `status` / `q` 筛选）、`GET /api/v1/catalog/signals/{id}`；管理 `GET/POST /api/v1/platform/signals`、`PATCH/DELETE /api/v1/platform/signals/{id}`（超管，审计 `signal.*`）。
+- **数据库**：`signal_sources` 为平台级表（无 `tenant_id`），RLS 仅授 `forex_app` SELECT；删除券商前若有信号源引用返回 409（可改为停用）。
+- **下一步（步骤 3）**：按 `master_account` + 券商 从结算流水自动聚合业绩写入 `stat_*` 与 `equity_curve`，`stats_source=auto`；人工录入作为兜底保留。
+
 ## 前端三端（同一套 SPA，按角色自动切换菜单）
 
 | 角色 | 登录后进入 | 页面 |
@@ -254,7 +264,7 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 ## 测试
 
 ```
-后端：122 passed  （规则引擎 16 + 隔离 3 + 验收 4 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 9 + 审计修复回归 19 + 密码管理 17 + 打磨回归 13 + 上线加固 9 + 接入目录 3）
+后端：125 passed  （规则引擎 16 + 隔离 3 + 验收 4 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 9 + 审计修复回归 19 + 密码管理 17 + 打磨回归 13 + 上线加固 9 + 接入目录 3 + 信号源 3）
   └ 审计修复回归 19 = test_audit_fixes.py 6（F1–F5）+ test_audit_f6_f14.py 13（F6–F14）
 connector：21 passed  （解析器 6 + 配置 6 + 客户端 4 + MT5 读取层 5）
 wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算兜底 + gasPrice 缓冲）
@@ -264,6 +274,7 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 - `tests/test_phase3.py`：**三期**——PAMM connector 推送/幂等/与 MT5 源隔离、Silver 解锁第 11 代（费率 2%）、Gold 领导奖池（5% 平分、月结单与汇总单列）、默认关闭不产生领导奖池、租户配额超限 402、租户与全局用量。
 - `tests/test_polish.py`：**打磨回归**（13 项）——cascade 对账差额回退 pending、热钱包批次被没收作废明细后的收口、取消批次与执行并发防丢失更新、CSV 导入 BOM、超长 broker/tx_ref 422、建租户/建成员初始密码强度校验；动态压缩重编号、并发 external_ref 幂等、并发建租户 409、TRC20 地址大小写敏感聚类、平台模板结构校验、登录失败计数容量上限、report/cancel 批次级锁。
 - `tests/test_catalog.py`：**接入目录**（3 项）——超管增删改券商/交易所（编码自动小写、Duplicate 409）、启停后三端目录隐藏、团队长/推广员只读可见但管理接口 403、审计日志 `catalog.*` 留痕、参数校验（对接方式/打款链/官网/编码）、RLS 下 `forex_app` 对目录表只读（INSERT 被拒）。
+- `tests/test_signals.py`：**信号源**（3 项）——超管建草稿（三端不可见）→ 上架要求（必须选券商 + PAMM 链接，校验 400）→ 上架后团队长/会员可见列表与详情、筛选（券商/风险/关键词/状态）、人工业绩（stats_source=manual）→ 下线隐藏、恢复可见；编号重复 409、非法 PAMM 链接/编码/风险/日期/胜率 422、券商下有信号源禁止删除 409；审计 `signal.*`；RLS 下 `forex_app` 对 `signal_sources` 只读。
 - `tests/test_launch_hardening.py`：**上线加固**（9 项）——非开发环境默认关闭 `/docs` `/openapi.json`（`DOCS_ENABLED=1` 可开）、生产必填合法 Fernet `PAYOUT_ENC_KEY` 与 `DATABASE_URL`/`DATABASE_APP_URL`/`JWT_SECRET`、安全响应头（nosniff/DENY/no-referrer/`/api/*` no-store）、请求体 5 MiB 上限（Content-Length 与 chunked 均 413）、输入长度/条数边界、未捕获异常通用 500、seed 生产环境不回落默认口令。
 - `tests/test_phase4.py`：**四期**——异常检测纯函数（集中/复用/突增阈值）、批次异常落旗标且不置 suspect、风控扫描含打款异常、cascade 对账（差额/一致/禁用直接 paid/escrow 拒绝）、同源聚类、晋级历史与去重、审计日志（超管/团队长/推广员 403）、登录 5 次失败锁定 429 与清空、经 Cloudflare 隧道时锁定键取 `CF-Connecting-IP`（回环对端才采信，防伪造）。
 - `tests/test_audit_fixes.py`：**审计 F1–F5 回归**——部分打款批次不可取消、failed 明细占额度并阻止重复建批、取消批次释放额度且不可重试、负调整重算幂等、平台规则模板对租户计算生效、未取消批次阻止重算。
@@ -278,7 +289,7 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 
 - PAMM API connector 是推送端点（`POST /api/v1/pamm/settlements`），尚未对接具体券商的 PAMM API（券商 PAMM 就绪后按其字段映射推入即可，复用同一套 schema）；晋级机制与计费配额默认关闭 / 仅留位（`tier_enabled=false`、`billing_plan` 仅记录与配额校验，不做实际扣费）。
 - MT5 connector 的读取层（`mt5_reader.py`）已有 mock 单测（5 项）、`windows/register_task.ps1` 计划任务脚本已在 Windows 实机实测注册与卸载；真实在线联调已通过（2026-12-30，Exness-MT5Trial5 试玩账号 278173350）：`read_master_deals` 实读 `history_deals_get`（1 条余额类入账，`D-trial-USD-…` 演示入账 10000）→ 解析 → `push` 推送本机主系统（结算单 #4、明细 1 条、周期汇总 `pool_total=10000`）→ 重复推送幂等跳过；默认 `comment_regex` 不匹配该演示入账属预期（真实 PAMM 业绩费注释为 performance/profit fee/pamm/业绩费，按券商注释格式调 `comment_regex` / `investor_login_regex` 即可）。
-- 租户隔离双保险：应用层每条查询带 `tenant_id` 过滤 + PostgreSQL RLS 行级安全（21 张表启用 RLS、共 22 条策略含 `rule_configs_platform_template_read`、`brokers_read_all`、`exchanges_read_all`，`forex_app` 角色受 RLS 策略约束，即使应用代码漏了 WHERE，数据库层也会拦截跨租户访问）；`cd backend && python -m app.migrate_rls` 启用；测试里全部在 RLS 生效下运行（此前默认只有 `test_rls.py` 生效，已修）。跨租户检测（同地址识别、用户名查重）显式走超管会话。
+- 租户隔离双保险：应用层每条查询带 `tenant_id` 过滤 + PostgreSQL RLS 行级安全（22 张表启用 RLS、共 23 条策略含 `rule_configs_platform_template_read`、`brokers_read_all`、`exchanges_read_all`、`signal_sources_read_all`，`forex_app` 角色受 RLS 策略约束，即使应用代码漏了 WHERE，数据库层也会拦截跨租户访问）；`cd backend && python -m app.migrate_rls` 启用；测试里全部在 RLS 生效下运行（此前默认只有 `test_rls.py` 生效，已修）。跨租户检测（同地址识别、用户名查重）显式走超管会话。
 - 交易所通道目前只对接了 Binance（`EXCHANGE_BASE_URL` 可改指向测试网/网关），**Binance 经本机出口被地域限制（HTTP 451）且本机无 API Key，尚未对真实交易所验证**（2026-12-29 实测）；`wallet_signer` 的 EVM 签名已在假 RPC、本地真实 EVM（eth-tester/py-evm）与 **Sepolia 真实网络**验证，Sepolia 上完成过一笔真实 LINK 转账（`0x6acfdcda…e25d`，回执 status=1）。
 - 部署前务必设置 `PAYOUT_ENC_KEY`（Fernet 密钥，生成：`python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"`）；它丢失后库里的交易所凭证无法解密，只能重新配置。
 - 部署产物已在本地验证：`scripts/backup.sh`（备份自检 PGDMP、108KB 含全部表）→ 删表破坏 → `scripts/restore.sh` 恢复后 21 张表、20 条 RLS 策略、admin 均回来；`docker compose up --build` 部署演练已走通（192.7s 构建，seed → migrate_rls → uvicorn、`/health`、前端、最小闭环、RLS 直连、备份恢复均通过），`migrate_rls` 重复执行幂等（exit 0，20 条策略）。

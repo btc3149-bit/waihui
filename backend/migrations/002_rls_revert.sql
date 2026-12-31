@@ -47,8 +47,10 @@ ALTER TABLE audit_logs DISABLE ROW LEVEL SECURITY;
 ALTER TABLE tier_histories DISABLE ROW LEVEL SECURITY;
 ALTER TABLE brokers DISABLE ROW LEVEL SECURITY;
 ALTER TABLE exchanges DISABLE ROW LEVEL SECURITY;
+ALTER TABLE signal_sources DISABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS brokers_read_all ON brokers;
 DROP POLICY IF EXISTS exchanges_read_all ON exchanges;
+DROP POLICY IF EXISTS signal_sources_read_all ON signal_sources;
 
 -- 删除函数
 DROP FUNCTION IF EXISTS app_tenant_matches(INT);
