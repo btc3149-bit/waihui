@@ -32,3 +32,6 @@ backups/
 
 # Cloudflare wrangler 本地缓存
 .wrangler/
+
+# 本地 AI 助手工作目录（记忆/草稿，不入公开仓库）
+.workbuddy/
