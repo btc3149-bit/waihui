@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..database import AdminSessionLocal
 from ..models import Broker, Settlement, SettlementItem, SignalSource, utcnow
+from sqlalchemy import func
 
 logger = logging.getLogger("app.signal_stats")
 
@@ -116,7 +117,17 @@ def compute_signal_stats(
     }
 
 
-def _period_rows(db: Session, broker_name: str, master_account: str) -> list[dict]:
+def broker_aliases(broker: Broker) -> list[str]:
+    """券商匹配别名：接入目录里的名称与编码（去首尾空格、忽略大小写）。
+
+    结算单/connector 推送里的 broker 是自由文本，可能填名称（如 "EC Markets"）也可能填编码（如 "ecmarkets"），
+    两种都认；仍不匹配时请在「接入管理」核对券商名称。
+    """
+    vals = {(broker.name or "").strip().lower(), (broker.code or "").strip().lower()}
+    return sorted(v for v in vals if v)
+
+
+def _period_rows(db: Session, broker: Broker, master_account: str) -> list[dict]:
     stmt = (
         select(
             Settlement.period.label("period"),
@@ -126,7 +137,10 @@ def _period_rows(db: Session, broker_name: str, master_account: str) -> list[dic
             func.coalesce(func.sum(case((SettlementItem.net_profit != 0, 1), else_=0)), 0).label("n_nonzero"),
         )
         .join(Settlement, SettlementItem.settlement_id == Settlement.id)
-        .where(Settlement.broker == broker_name, Settlement.master_account == master_account)
+        .where(
+            func.lower(func.trim(Settlement.broker)).in_(broker_aliases(broker)),
+            func.trim(Settlement.master_account) == master_account,
+        )
         .group_by(Settlement.period)
         .order_by(Settlement.period)
     )
@@ -142,11 +156,14 @@ def _period_rows(db: Session, broker_name: str, master_account: str) -> list[dic
     ]
 
 
-def _followers(db: Session, broker_name: str, master_account: str) -> int:
+def _followers(db: Session, broker: Broker, master_account: str) -> int:
     stmt = (
         select(func.count(func.distinct(SettlementItem.investor_account_no)))
         .join(Settlement, SettlementItem.settlement_id == Settlement.id)
-        .where(Settlement.broker == broker_name, Settlement.master_account == master_account)
+        .where(
+            func.lower(func.trim(Settlement.broker)).in_(broker_aliases(broker)),
+            func.trim(Settlement.master_account) == master_account,
+        )
     )
     return int(db.scalar(stmt) or 0)
 
@@ -165,11 +182,11 @@ def recompute_signal_stats(db: Session, signal: SignalSource, today: date | None
     master = (signal.master_account or "").strip()
     if not master:
         return {"computed": False, "reason": "未填写 master 账户"}
-    rows = _period_rows(db, broker.name, master)
+    rows = _period_rows(db, broker, master)
     if not rows:
         return {"computed": False, "reason": f"无匹配结算流水（券商={broker.name} master={master}）"}
     stats = compute_signal_stats(rows, signal.base_capital or Decimal("10000"), signal.start_date or "", today=today)
-    followers = _followers(db, broker.name, master)
+    followers = _followers(db, broker, master)
 
     signal.stat_return_total = stats["return_total"]
     signal.stat_return_1m = stats["return_1m"]
@@ -200,7 +217,13 @@ def refresh_signal_stats_for_master(broker: str, master_account: str) -> int:
         return 0
     db = AdminSessionLocal()
     try:
-        broker_ids = [b.id for b in db.scalars(select(Broker).where(Broker.name == broker_name)).all()]
+        # 券商匹配与业绩口径一致：名称或编码（去空格、忽略大小写）
+        key = broker_name.lower()
+        broker_ids = [
+            b.id
+            for b in db.scalars(select(Broker)).all()
+            if key in broker_aliases(b)
+        ]
         if not broker_ids:
             return 0
         sigs = db.scalars(

@@ -129,10 +129,16 @@ def test_signal_share_generate_adjust_and_settle(client):
     assert len(client.get(f"/api/v1/platform/signal-shares?status=accrued&signal_id={sig['id']}", headers=ha).json()) == 1
     assert client.get("/api/v1/platform/signal-shares?status=settled", headers=ha).json() == []
 
+    # 有分成台账记录时禁止删除信号源（FK 保护，保留审计痕迹）
+    r = client.delete(f"/api/v1/platform/signals/{sig['id']}", headers=ha)
+    assert r.status_code == 409 and "分成台账" in r.json()["detail"]
+
     # 信号源下线后重新生成：未结算行被清理（不再 accrual）
     assert client.patch(f"/api/v1/platform/signals/{sig['id']}", json={"status": "offline"}, headers=ha).status_code == 200
     assert client.post("/api/v1/platform/signal-shares/generate", json={"period": PERIOD}, headers=ha).json() == []
     assert client.get(f"/api/v1/platform/signal-shares?period={PERIOD}", headers=ha).json() == []
+    # 未结算分成行清理后即可删除信号源
+    assert client.delete(f"/api/v1/platform/signals/{sig['id']}", headers=ha).status_code == 200
 
     # 审计留痕
     acts = {x["action"] for x in client.get("/api/v1/platform/audit-logs?action=signal_share.", headers=ha).json()}

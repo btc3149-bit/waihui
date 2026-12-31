@@ -11,10 +11,11 @@
 """
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..models import Broker, Settlement, SettlementItem, SignalShare, SignalSource, Tenant
+from .signal_stats import broker_aliases
 
 PUBLIC_STATUSES = ("raising", "running", "paused")
 PLATFORM_RATE = Decimal("0.20")
@@ -54,13 +55,13 @@ def share_out(r: SignalShare) -> dict:
     }
 
 
-def _tenant_profits(db: Session, broker_name: str, master_account: str, period: str) -> list[tuple[int, Decimal]]:
+def _tenant_profits(db: Session, broker: Broker, master_account: str, period: str) -> list[tuple[int, Decimal]]:
     stmt = (
         select(SettlementItem.tenant_id, SettlementItem.net_profit)
         .join(Settlement, SettlementItem.settlement_id == Settlement.id)
         .where(
-            Settlement.broker == broker_name,
-            Settlement.master_account == master_account,
+            func.lower(func.trim(Settlement.broker)).in_(broker_aliases(broker)),
+            func.trim(Settlement.master_account) == master_account,
             SettlementItem.period == period,
         )
     )
@@ -115,7 +116,7 @@ def generate_signal_shares(db: Session, period: str) -> list[dict]:
         master = (sig.master_account or "").strip()
         if not master:
             continue
-        rows = _tenant_profits(db, broker.name, master, period)
+        rows = _tenant_profits(db, broker, master, period)
         if not rows:
             continue
         pct = _q4(sig.platform_share_pct or ZERO)

@@ -106,16 +106,33 @@ const dlg = ref(false)
 const note = ref('')
 const cur = ref(null)
 
+// 定点（8 位小数）字符串加法：用 BigInt 累加，避免浮点误差（后端账本金额是 NUMERIC(20,8) 字符串）
+const SCALE = 8
+function toUnits(v) {
+  const s = String(v ?? '0').trim()
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s)
+  if (!m) return 0n
+  const frac = (m[3] || '').padEnd(SCALE, '0').slice(0, SCALE)
+  const units = BigInt(m[2] + frac)
+  return m[1] === '-' ? -units : units
+}
+function fromUnits(u) {
+  const neg = u < 0n
+  const s = (neg ? -u : u).toString().padStart(SCALE + 1, '0')
+  const intPart = s.slice(0, -SCALE)
+  const frac = s.slice(-SCALE).replace(/0+$/, '')
+  return (neg ? '-' : '') + intPart + (frac ? '.' + frac : '')
+}
+
 const totals = computed(() => {
-  let profit = 0, fee = 0, share = 0, retained = 0
+  let profit = 0n, fee = 0n, share = 0n, retained = 0n
   for (const r of rows.value) {
-    profit += Number(r.customer_profit || 0)
-    fee += Number(r.platform_fee || 0)
-    share += Number(r.share_amount || 0)
-    retained += Number(r.platform_retained || 0)
+    profit += toUnits(r.customer_profit)
+    fee += toUnits(r.platform_fee)
+    share += toUnits(r.share_amount)
+    retained += toUnits(r.platform_retained)
   }
-  // 仅在汇总展示时转数值（后端账本金额仍为 Decimal 字符串）
-  return { profit: String(profit), fee: String(fee), share: String(share), retained: String(retained) }
+  return { profit: fromUnits(profit), fee: fromUnits(fee), share: fromUnits(share), retained: fromUnits(retained) }
 })
 
 async function load() {

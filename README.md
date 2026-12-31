@@ -243,16 +243,17 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 - **信号源详情**（`/signals/:id`，三端可用）：头部（logo、名称、状态、风险、券商、标签）+「选择该信号源（前往券商 PAMM ↗）」按钮；基本情况描述表（编号/提供方/所属券商/master 账户/策略类型/交易品种/运行起始日/最低跟随金额/费用说明/风险等级/状态/详细介绍/公告）；业绩表现卡片（人工录入或后续自动计算的收益率区间、最大回撤、胜率、运行天数、跟单人数/规模；尚未录入时显示占位）。
 - **接口**：读 `GET /api/v1/catalog/signals`（支持 `broker_id` / `risk_level` / `status` / `q` 筛选）、`GET /api/v1/catalog/signals/{id}`；管理 `GET/POST /api/v1/platform/signals`、`PATCH/DELETE /api/v1/platform/signals/{id}`（超管，审计 `signal.*`）。
 - **数据库**：`signal_sources` 为平台级表（无 `tenant_id`），RLS 仅授 `forex_app` SELECT；删除券商前若有信号源引用返回 409（可改为停用）。
+- **匹配口径**：结算单 `broker` 去首尾空格、忽略大小写后等于信号源所属券商的**名称或编码**（如 `EC Markets` / `ecmarkets` 都认），且 `master_account` 去空格后相等；跨租户聚合。
 - **业绩口径（步骤 3）**：基准资金 `base_capital`（默认 10000）——每期盈亏 = 匹配明细 `net_profit` 合计；收益率 = 盈亏 ÷ 基准资金 × 100%；近 N 月 = 以最新数据周期为终点往前 N 个自然月（含最新周期）盈亏合计 ÷ 基准资金；净值曲线 = 1 + 累计盈亏 ÷ 基准资金（每期节点 `{period, pnl, nav, return_pct}`）；最大回撤 = 净值峰值到谷底最大跌幅；胜率 = 盈利明细数 ÷ 非零明细数；运行天数 = `start_date`（未填则最早周期 1 号）到今天；跟单人数 = distinct 投资者账户数。
 - **业绩自动计算（步骤 3，已实现）**：导入结算单 / CSV / connector 推送 / PAMM 推送成功后自动按「券商名称 + master 账户」跨租户聚合匹配信号源的业绩（`stats_source=auto`）；超管也可在「信号源管理」点「重算业绩」/「全部重算业绩」（`POST /api/v1/platform/signals/{id}/recompute-stats`、`POST /api/v1/platform/signals/recompute-stats`，审计 `signal.recompute*`）。无匹配流水时重算返回 400 且不改动现有人工业绩（兜底保留）；`stat_aum`（跟单规模）不做自动估算，保留人工填写。
 
 ## 信号源分成（步骤 4）
 
 - **口径**：信号源分成 = 平台 20% 服务费 × 信号源分成比例。平台服务费 = 匹配结算流水的客户利润 × 20%（与平台结算单 `platform_share` 同口径，按租户分别计算再汇总）；比例 `platform_share_pct`（0~100，默认 0 = 不分成）在「信号源管理」按信号源配置、可随时调整；平台留存 = 平台服务费 − 信号源分成。**不动 60/20/20 封版拆分、团队计酬池、99% 封顶与月结单**，分成只记在平台账上、**线下结算**（不自动进打款批次）。
-- **生成**：月结（`POST /api/v1/platform/periods/{period}/close` 或 `python -m app.close`）同步生成；也可在超管「信号源分成」页点「生成 / 刷新分成」（`POST /api/v1/platform/signal-shares/generate`，body `{"period":"YYYY-MM"}`）。仅对「已上架（raising/running/paused）+ 已绑券商 + 有 master 账户 + 分成比例 > 0」的信号源生成；按「券商名称 + master 账户」跨租户匹配；亏损月按同一公式为负数（冲减）。
+- **生成**：月结（`POST /api/v1/platform/periods/{period}/close` 或 `python -m app.close`）同步生成；也可在超管「信号源分成」页点「生成 / 刷新分成」（`POST /api/v1/platform/signal-shares/generate`，body `{"period":"YYYY-MM"}`）。仅对「已上架（raising/running/paused）+ 已绑券商 + 有 master 账户 + 分成比例 > 0」的信号源生成；按「券商名称或编码 + master 账户」跨租户匹配（同业绩口径）；亏损月按同一公式为负数（冲减）。
 - **幂等与状态机**：每个（信号源, 周期）一行（`signal_shares`，唯一约束）；已标记「已线下结算」(`settled`) 的行重新生成时跳过不改；未结算行按最新数据/比例刷新；不再匹配的未结算行自动清理。`PATCH /api/v1/platform/signal-shares/{id}` `{"status":"settled","note":"…"}` 标记线下已结算 / `{"status":"accrued"}` 恢复未结算。
 - **查询**：`GET /api/v1/platform/signal-shares?period=&status=&signal_id=`（超管），返回租户级明细 `details`（tenant_code / customer_profit / platform_fee / share_amount）；页面 `/admin/signal-shares`「信号源分成」含汇总卡片、租户明细展开、结算备注；审计 `signal_share.generate/settle/unsettle`。
-- **约束**：同一「券商 + master 账户」只能绑定一个信号源（`POST/PATCH /platform/signals` 冲突返回 409）；`signal_shares` 为平台级表，RLS 仅授 `forex_app` SELECT。
+- **约束**：同一「券商 + master 账户」只能绑定一个信号源（`POST/PATCH /platform/signals` 冲突返回 409；数据库部分唯一索引 `uq_signal_sources_broker_master` 兜底并发）；`signal_shares` 为平台级表，RLS 仅授 `forex_app` SELECT。
 
 ## 前端三端（同一套 SPA，按角色自动切换菜单）
 
@@ -303,7 +304,7 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 - 租户隔离双保险：应用层每条查询带 `tenant_id` 过滤 + PostgreSQL RLS 行级安全（23 张表启用 RLS、共 24 条策略含 `rule_configs_platform_template_read`、`brokers_read_all`、`exchanges_read_all`、`signal_sources_read_all`、`signal_shares_read_all`，`forex_app` 角色受 RLS 策略约束，即使应用代码漏了 WHERE，数据库层也会拦截跨租户访问）；`cd backend && python -m app.migrate_rls` 启用；测试里全部在 RLS 生效下运行（此前默认只有 `test_rls.py` 生效，已修）。跨租户检测（同地址识别、用户名查重）显式走超管会话。
 - 交易所通道目前只对接了 Binance（`EXCHANGE_BASE_URL` 可改指向测试网/网关），**Binance 经本机出口被地域限制（HTTP 451）且本机无 API Key，尚未对真实交易所验证**（2026-12-29 实测）；`wallet_signer` 的 EVM 签名已在假 RPC、本地真实 EVM（eth-tester/py-evm）与 **Sepolia 真实网络**验证，Sepolia 上完成过一笔真实 LINK 转账（`0x6acfdcda…e25d`，回执 status=1）。
 - 部署前务必设置 `PAYOUT_ENC_KEY`（Fernet 密钥，生成：`python -c "from cryptography.fernet import Fernet;print(Fernet.generate_key().decode())"`）；它丢失后库里的交易所凭证无法解密，只能重新配置。
-- 部署产物已在本地验证：`scripts/backup.sh`（备份自检 PGDMP、108KB 含全部表）→ 删表破坏 → `scripts/restore.sh` 恢复后 21 张表、20 条 RLS 策略、admin 均回来；`docker compose up --build` 部署演练已走通（192.7s 构建，seed → migrate_rls → uvicorn、`/health`、前端、最小闭环、RLS 直连、备份恢复均通过），`migrate_rls` 重复执行幂等（exit 0，20 条策略）。
+- 部署产物已在本地验证：`scripts/backup.sh`（备份自检 PGDMP、108KB 含全部表）→ 删表破坏 → `scripts/restore.sh` 恢复后 21 张表、20 条 RLS 策略（当时数值；接入目录/信号源上线后现为 25 张表、24 条策略）、admin 均回来；`docker compose up --build` 部署演练已走通（192.7s 构建，seed → migrate_rls → uvicorn、`/health`、前端、最小闭环、RLS 直连、备份恢复均通过），`migrate_rls` 重复执行幂等（exit 0，20 条策略）。
 - 登录防爆破计数是进程内内存计数（单 worker 够用；多 worker 时各自计数，重启清零）；计数表容量上限 10000（超限先清过期键再丢最早插入）。
 - 生产环境（`APP_ENV=production`）默认关闭 API 文档 `/docs` `/redoc` `/openapi.json`，确需开启在 `backend/.env` 设 `DOCS_ENABLED=1`；启动强制校验 `DATABASE_URL` / `DATABASE_APP_URL`（缺了 RLS 会静默回落 superuser）/ `JWT_SECRET` / 合法 Fernet `PAYOUT_ENC_KEY`，`seed` 在非开发环境必须显式提供合规 `ADMIN_PASSWORD`。请求体上限默认 5 MiB（`MAX_BODY_BYTES` 可调）。
 - 自动备份：本机计划任务 `ForexBackup`（每日 03:15，脚本 `scripts/local-backup.ps1`，口令在本机 `%USERPROFILE%\.capy\work\updusk_backup_pass.txt` 与用户环境变量 `BACKUP_PASSPHRASE`，备份在 `backups/`，已恢复演练）；R2 异地备份已打通（API token `updusk-r2-backup` + rclone remote `r2updusk`，加密备份自动上传 `updusk-backups/forex/`，见 `docs/Cloudflare部署方案.md` §8.3）。

@@ -138,6 +138,12 @@ def test_signal_stats_auto_from_flows_import_refresh_and_manual_fallback(client)
     j2 = client.get(f"/api/v1/catalog/signals/{sig['id']}", headers=hm).json()
     assert j2["stats"]["return_total"] == j["stats"]["return_total"]
 
+    # 券商匹配放宽：结算单 broker 填券商编码（大小写/首尾空格不同）且 master 带空格，也能匹配同一信号源并自动刷新
+    _import(client, hl, "2026-04", "  ecmarkets ", " M-100 ", [("880001", "stats_m1", "100", "20")])
+    j_alias = client.get(f"/api/v1/catalog/signals/{sig['id']}", headers=hm).json()
+    assert [c["period"] for c in j_alias["equity_curve"]] == ["2026-01", "2026-02", "2026-04"]
+    assert Decimal(j_alias["stats"]["return_total"]) == Decimal("4")  # (500-200+100)/10000
+
     # 权限：团队长 / 会员不能调重算
     assert client.post(f"/api/v1/platform/signals/{sig['id']}/recompute-stats", headers=hl).status_code == 403
     assert client.post("/api/v1/platform/signals/recompute-stats", headers=hm).status_code == 403

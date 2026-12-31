@@ -258,3 +258,10 @@ REVOKE INSERT, UPDATE, DELETE ON signal_sources FROM forex_app;
 GRANT SELECT ON signal_sources TO forex_app;
 REVOKE INSERT, UPDATE, DELETE ON signal_shares FROM forex_app;
 GRANT SELECT ON signal_shares TO forex_app;
+
+-- 兼容旧库的增量列（create_all 不会给已存在的表加列；重复执行幂等）
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS base_capital NUMERIC(20,8) NOT NULL DEFAULT 10000;
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS platform_share_pct NUMERIC(8,4) NOT NULL DEFAULT 0;
+-- 同一「券商 + master 账户」只能绑定一个信号源（仅约束非空 master；API 层已有 409 校验，这里兜底并发）
+CREATE UNIQUE INDEX IF NOT EXISTS uq_signal_sources_broker_master ON signal_sources (broker_id, master_account)
+    WHERE broker_id IS NOT NULL AND master_account <> '';

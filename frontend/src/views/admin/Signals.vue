@@ -54,6 +54,7 @@
       <el-table-column label="操作" width="290" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="openForm(row)">编辑</el-button>
+          <el-button size="small" link @click="router.push(`/signals/${row.id}`)">详情</el-button>
           <el-button size="small" link type="success" @click="recompute(row)">重算业绩</el-button>
           <el-button v-if="row.status === 'draft' || row.status === 'offline'" size="small" link type="success" @click="quickStatus(row, 'raising')">上架</el-button>
           <el-button v-else size="small" link type="warning" @click="quickStatus(row, 'offline')">下线</el-button>
@@ -156,6 +157,7 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api, { errMsg } from '../../api'
 
@@ -169,6 +171,7 @@ const STAT_KEYS = [
   'stat_max_drawdown', 'stat_win_rate', 'stat_running_days', 'stat_followers', 'stat_aum',
 ]
 
+const router = useRouter()
 const rows = ref([])
 const brokers = ref([])
 const loading = ref(false)

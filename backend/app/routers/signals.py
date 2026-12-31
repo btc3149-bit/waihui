@@ -213,7 +213,7 @@ def create_signal(body: SignalIn, admin: User = Depends(require_super_admin), db
         db.flush()
     except IntegrityError as exc:  # 并发同编号：唯一约束兜底
         db.rollback()
-        raise HTTPException(status_code=409, detail="信号源编号已存在") from exc
+        raise HTTPException(status_code=409, detail="信号源编号已存在，或该券商与 master 账户已绑定其他信号源") from exc
     audit(db, None, admin.id, "signal.create", f"code={row.code} name={row.name} status={row.status}")
     db.commit()
     db.refresh(row)
@@ -256,7 +256,7 @@ def update_signal(
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="信号源编号已存在") from exc
+        raise HTTPException(status_code=409, detail="信号源编号已存在，或该券商与 master 账户已绑定其他信号源") from exc
     changed = ",".join(sorted(data.keys()))
     audit(db, None, admin.id, "signal.update", f"id={signal_id} code={row.code} status={row.status} fields={changed}")
     db.commit()
@@ -270,6 +270,9 @@ def delete_signal(signal_id: int, admin: User = Depends(require_super_admin), db
     row = db.get(SignalSource, signal_id)
     if row is None:
         raise HTTPException(status_code=404, detail="信号源不存在")
+    # 分成台账引用信号源（FK）：有台账记录时禁止删除，保留审计痕迹（可改为下线）
+    if db.scalar(select(SignalShare.id).where(SignalShare.signal_source_id == signal_id).limit(1)) is not None:
+        raise HTTPException(status_code=409, detail="该信号源存在分成台账记录，不能删除（可改为下线）")
     code, name = row.code, row.name
     db.delete(row)
     audit(db, None, admin.id, "signal.delete", f"id={signal_id} code={code} name={name}")
