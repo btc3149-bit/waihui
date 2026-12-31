@@ -218,3 +218,134 @@ class RiskResolveIn(BaseModel):
     @classmethod
     def _v_period(cls, v):
         return check_period(v) if v else v
+
+
+# ============ 平台接入目录（券商 / 交易所） ============
+BROKER_ACCESS_MODES = ("mt5", "pamm_api", "csv", "manual")
+EXCHANGE_PAYOUT_CHAINS = ("TRC20", "ERC20", "BEP20")
+
+
+def _check_url(v: str) -> str:
+    if v and not (v.startswith("http://") or v.startswith("https://")):
+        raise ValueError("链接必须以 http:// 或 https:// 开头")
+    return v
+
+
+class BrokerIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    code: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    logo_url: str = Field(default="", max_length=500)
+    website: str = Field(default="", max_length=300)
+    access_modes: list[str] = Field(default_factory=list, max_length=8)
+    status: Literal["enabled", "disabled"] = "enabled"
+    description: str = Field(default="", max_length=2000)
+    sort_order: int = Field(default=0, ge=-100000, le=100000)
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _v_code(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("logo_url", "website")
+    @classmethod
+    def _v_url(cls, v: str) -> str:
+        return _check_url(v.strip())
+
+    @field_validator("access_modes")
+    @classmethod
+    def _v_modes(cls, v: list[str]) -> list[str]:
+        for m in v:
+            if m not in BROKER_ACCESS_MODES:
+                raise ValueError(f"对接方式只能是：{' / '.join(BROKER_ACCESS_MODES)}")
+        return list(dict.fromkeys(v))
+
+
+class BrokerPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    code: str | None = Field(default=None, min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    logo_url: str | None = Field(default=None, max_length=500)
+    website: str | None = Field(default=None, max_length=300)
+    access_modes: list[str] | None = Field(default=None, max_length=8)
+    status: Literal["enabled", "disabled"] | None = None
+    description: str | None = Field(default=None, max_length=2000)
+    sort_order: int | None = Field(default=None, ge=-100000, le=100000)
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _v_code(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("logo_url", "website")
+    @classmethod
+    def _v_url(cls, v):
+        return _check_url(v.strip()) if isinstance(v, str) else v
+
+    @field_validator("access_modes")
+    @classmethod
+    def _v_modes(cls, v):
+        if v is None:
+            return v
+        for m in v:
+            if m not in BROKER_ACCESS_MODES:
+                raise ValueError(f"对接方式只能是：{' / '.join(BROKER_ACCESS_MODES)}")
+        return list(dict.fromkeys(v))
+
+
+class ExchangeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    code: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    logo_url: str = Field(default="", max_length=500)
+    website: str = Field(default="", max_length=300)
+    payout_chains: list[str] = Field(default_factory=list, max_length=8)
+    status: Literal["enabled", "disabled"] = "enabled"
+    description: str = Field(default="", max_length=2000)
+    sort_order: int = Field(default=0, ge=-100000, le=100000)
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _v_code(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("logo_url", "website")
+    @classmethod
+    def _v_url(cls, v: str) -> str:
+        return _check_url(v.strip())
+
+    @field_validator("payout_chains")
+    @classmethod
+    def _v_chains(cls, v: list[str]) -> list[str]:
+        for c in v:
+            if c not in EXCHANGE_PAYOUT_CHAINS:
+                raise ValueError(f"打款链只能是：{' / '.join(EXCHANGE_PAYOUT_CHAINS)}")
+        return list(dict.fromkeys(v))
+
+
+class ExchangePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    code: str | None = Field(default=None, min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_-]*$")
+    logo_url: str | None = Field(default=None, max_length=500)
+    website: str | None = Field(default=None, max_length=300)
+    payout_chains: list[str] | None = Field(default=None, max_length=8)
+    status: Literal["enabled", "disabled"] | None = None
+    description: str | None = Field(default=None, max_length=2000)
+    sort_order: int | None = Field(default=None, ge=-100000, le=100000)
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def _v_code(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("logo_url", "website")
+    @classmethod
+    def _v_url(cls, v):
+        return _check_url(v.strip()) if isinstance(v, str) else v
+
+    @field_validator("payout_chains")
+    @classmethod
+    def _v_chains(cls, v):
+        if v is None:
+            return v
+        for c in v:
+            if c not in EXCHANGE_PAYOUT_CHAINS:
+                raise ValueError(f"打款链只能是：{' / '.join(EXCHANGE_PAYOUT_CHAINS)}")
+        return list(dict.fromkeys(v))

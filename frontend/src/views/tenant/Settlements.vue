@@ -4,7 +4,9 @@
       <span>周期</span>
       <el-input v-model="period" placeholder="YYYY-MM" style="width: 130px" />
       <span>券商</span>
-      <el-input v-model="broker" placeholder="如 BrokerA" style="width: 150px" />
+      <el-select v-model="broker" filterable allow-create default-first-option placeholder="选择或输入券商" style="width: 190px">
+        <el-option v-for="b in brokers" :key="b.id" :label="b.name" :value="b.name" />
+      </el-select>
       <span>master 账户</span>
       <el-input v-model="master" placeholder="可选" style="width: 150px" />
       <el-button type="primary" :loading="saving" @click="submit">提交结算单</el-button>
@@ -110,7 +112,8 @@ import api, { errMsg } from '../../api'
 import { currentPeriod, fmt, fmtTime } from '../../store'
 
 const period = ref(currentPeriod())
-const broker = ref('BrokerA')
+const brokers = ref([])
+const broker = ref('')
 const master = ref('')
 const tab = ref('items')
 const members = ref([])
@@ -211,7 +214,10 @@ async function compute() {
 
 onMounted(async () => {
   try {
-    members.value = (await api.get('/members')).data
+    const [m, b] = await Promise.all([api.get('/members'), api.get('/catalog/brokers')])
+    members.value = m.data
+    brokers.value = b.data
+    if (!broker.value && brokers.value.length) broker.value = brokers.value[0].name
   } catch (e) {
     ElMessage.error(errMsg(e))
   }

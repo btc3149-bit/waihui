@@ -49,6 +49,9 @@ ALTER TABLE risk_flags ENABLE ROW LEVEL SECURITY;
 -- 查询时还没设租户上下文（先有鸡还是先有蛋）；它的 tenant_id 只是归属标记
 ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tier_histories ENABLE ROW LEVEL SECURITY;
+-- 平台级接入目录（brokers / exchanges）：全租户只读可见，写入仅超管（超管走 superuser 连接，不受 RLS 限制）
+ALTER TABLE brokers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE exchanges ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================
 -- 3. RLS 策略
@@ -213,6 +216,17 @@ CREATE POLICY tier_histories_isolation ON tier_histories
     USING (app_tenant_matches(tenant_id))
     WITH CHECK (app_tenant_matches(tenant_id));
 
+-- brokers / exchanges（平台级公共目录，无 tenant_id）：forex_app 只读
+DROP POLICY IF EXISTS brokers_read_all ON brokers;
+CREATE POLICY brokers_read_all ON brokers
+    FOR SELECT TO forex_app
+    USING (true);
+
+DROP POLICY IF EXISTS exchanges_read_all ON exchanges;
+CREATE POLICY exchanges_read_all ON exchanges
+    FOR SELECT TO forex_app
+    USING (true);
+
 -- ============================================================
 -- 4. 安全护栏
 -- ============================================================
@@ -221,3 +235,8 @@ CREATE POLICY tier_histories_isolation ON tier_histories
 -- 只需确保 tenants 表对 forex_app 只读（其他表已 GRANT SELECT/INSERT/UPDATE/DELETE）。
 REVOKE INSERT, UPDATE, DELETE ON tenants FROM forex_app;
 GRANT SELECT ON tenants TO forex_app;
+-- 平台级接入目录：应用角色只读（写入仅超管走 superuser）
+REVOKE INSERT, UPDATE, DELETE ON brokers FROM forex_app;
+GRANT SELECT ON brokers TO forex_app;
+REVOKE INSERT, UPDATE, DELETE ON exchanges FROM forex_app;
+GRANT SELECT ON exchanges TO forex_app;

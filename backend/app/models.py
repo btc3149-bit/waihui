@@ -356,3 +356,43 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(64), nullable=False)
     detail: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Broker(Base):
+    """券商接入目录（平台级目录，全租户只读可见，仅平台超管维护）。
+
+    与历史自由文本 broker（结算单/交易账户上的字符串）并存：
+    目录里的 name 作为可选下拉建议值，历史数据不做强制外键。
+    """
+
+    __tablename__ = "brokers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    logo_url: Mapped[str] = mapped_column(String(500), default="")
+    website: Mapped[str] = mapped_column(String(300), default="")
+    access_modes: Mapped[list] = mapped_column(JSON, default=list)  # mt5 | pamm_api | csv | manual
+    status: Mapped[str] = mapped_column(String(16), default="enabled")  # enabled | disabled
+    description: Mapped[str] = mapped_column(Text, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Exchange(Base):
+    """交易所接入目录（平台级目录，全租户只读可见，仅平台超管维护）。"""
+
+    __tablename__ = "exchanges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    logo_url: Mapped[str] = mapped_column(String(500), default="")
+    website: Mapped[str] = mapped_column(String(300), default="")
+    payout_chains: Mapped[list] = mapped_column(JSON, default=list)  # TRC20 | ERC20 | BEP20
+    status: Mapped[str] = mapped_column(String(16), default="enabled")  # enabled | disabled
+    description: Mapped[str] = mapped_column(Text, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

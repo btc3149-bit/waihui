@@ -19,7 +19,11 @@
             <el-option v-for="m in members" :key="m.node_id" :label="`${m.display_name}（${m.username}）`" :value="m.node_id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="券商"><el-input v-model="form.broker" placeholder="如 BrokerA" /></el-form-item>
+        <el-form-item label="券商">
+          <el-select v-model="form.broker" filterable allow-create default-first-option placeholder="选择或输入券商" style="width: 100%">
+            <el-option v-for="b in brokers" :key="b.id" :label="b.name" :value="b.name" />
+          </el-select>
+        </el-form-item>
         <el-form-item label="账户号"><el-input v-model="form.account_no" /></el-form-item>
         <el-form-item label="master账户"><el-input v-model="form.master_account" /></el-form-item>
       </el-form>
@@ -38,6 +42,7 @@ import api, { errMsg } from '../../api'
 
 const rows = ref([])
 const members = ref([])
+const brokers = ref([])
 const loading = ref(false)
 const dlg = ref(false)
 const saving = ref(false)
@@ -46,8 +51,10 @@ const form = reactive({ member_node_id: null, broker: '', account_no: '', master
 async function load() {
   loading.value = true
   try {
-    rows.value = (await api.get('/accounts')).data
-    members.value = (await api.get('/members')).data
+    const [a, m, b] = await Promise.all([api.get('/accounts'), api.get('/members'), api.get('/catalog/brokers')])
+    rows.value = a.data
+    members.value = m.data
+    brokers.value = b.data
   } catch (e) {
     ElMessage.error(errMsg(e))
   } finally {
@@ -56,7 +63,7 @@ async function load() {
 }
 
 function openCreate() {
-  Object.assign(form, { member_node_id: members.value[0] ? members.value[0].node_id : null, broker: '', account_no: '', master_account: '' })
+  Object.assign(form, { member_node_id: members.value[0] ? members.value[0].node_id : null, broker: brokers.value[0] ? brokers.value[0].name : '', account_no: '', master_account: '' })
   dlg.value = true
 }
 

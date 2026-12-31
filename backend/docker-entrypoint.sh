@@ -5,6 +5,9 @@ set -e
 echo "[entrypoint] seed（首次创建超管；已存在则不动密码）"
 python -m app.seed
 
+echo "[entrypoint] 接入目录种子（券商 / 交易所，幂等）"
+python -m app.seed_catalog
+
 echo "[entrypoint] RLS 迁移（创建 forex_app 角色 + 策略，幂等）"
 python -m app.migrate_rls
 
