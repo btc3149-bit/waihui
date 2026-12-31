@@ -92,10 +92,14 @@ def main(argv: list[str] | None = None) -> int:
         if not cfg.mt5.login or not cfg.mt5.server:
             print("[connector] 无法确定 MT5 登录号/服务器（use_server_config 时需后台实例 master_account 为数字且填了 mt5_server）", file=sys.stderr)
             return 2
+        # 未设置密码环境变量 = 使用 MT5 终端已保存的登录凭证（VPS 上终端勾选「保存密码」即可，不落密码到环境变量）
         password = os.environ.get(cfg.mt5.password_env)
-        if not password:
-            print(f"[connector] 环境变量 {cfg.mt5.password_env} 未设置（master 账户密码）", file=sys.stderr)
-            return 2
+        if password is None:
+            print(
+                f"[connector] 环境变量 {cfg.mt5.password_env} 未设置：将使用 MT5 终端已保存的登录凭证",
+                file=sys.stderr,
+            )
+            password = ""
         try:
             deals = read_master_deals(
                 terminal_path=cfg.mt5.terminal_path,

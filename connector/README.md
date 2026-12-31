@@ -47,6 +47,9 @@ setx MT5_MASTER_PASSWORD "master账户密码"
 setx FOREX_CONNECTOR_API_KEY "fx_xxxxx"
 ```
 
+> **密码环境变量可以省略**：`MT5_MASTER_PASSWORD` 未设置时，connector 不传任何凭据，只**附着**到终端里当前已登录的账户（MT5 终端勾选「保存密码」并人工登录好即可），并校验终端登录号 / 服务器与后台实例一致（不一致直接报错退出，不会读错账户）。这样 VPS 上连密码环境变量都不需要落盘；适合 7×24 在线、终端常驻登录的机器。
+> 注意：给了密码就会按 login/password/server 走正式登录，密码错误会打断终端当前会话——**不要在已登录终端上试错密码**；密码不对时请清空该环境变量改用附着模式。
+
 ## 4. 先自检再推送
 
 ```powershell
@@ -97,6 +100,20 @@ powershell -ExecutionPolicy Bypass -File windows\register_task.ps1 -ConnectorDir
 - 账号：Exness 试玩（`Exness-MT5Trial5`）；`MetaTrader5` 5.0.6231；`terminal_path` 指向已登录的 MT5 终端。
 - 链路：`read_master_deals` 实读 `history_deals_get`（1 条余额类入账）→ `build_settlement` 解析 → `push` 推送主系统（结算单入库）→ 重复推送幂等跳过；未挂载账户整单 400 拒绝。
 - 说明：试玩账号只有开户赠金入账（注释 `D-trial-USD-…`），默认 `comment_regex` 不匹配属预期；真实 PAMM 业绩费注释才入账。
+
+## 零配置真机联调（2026-12-31，Windows 实机）
+
+「建实例 → `use_server_config` 拉配置 → 真机推送」全链路走过一遍（隔离库 `forex_e2e`，用完已删除，生产库未写入）：
+
+1. 超管 API：建券商 `Exness` → 建租户/团队长 → 建会员并挂交易账户 → `POST /platform/connections` 建接入实例并 `issue_key`（拿一次性 `fx_…` Key）。
+2. connector 本地只剩 `terminal_path` + `use_server_config = true`（`broker` / `master` / 费率 / 正则 / 服务器都不在本地）：`check` 拉 `/connector/config` 得到实例名 `Exness 试玩 master 278173354` 并 `whoami` 正常。
+3. `push --dry-run`：实读 `history_deals_get` 扫 55 条成交，识别 1 条业绩费入账（试玩赠金 `D-trial-USD-cbb7c1a8e86041`，10000 USD），`net_profit = 10000 / 0.2 = 50000`。
+4. `push`：结算单入库（`source=mt5`，`external_ref=mt5:Exness:278173354:2026-12`），明细 1 条；自动算周期池子 10000 → 级差 1800 → 残差 8200。
+5. 重推同一周期：`该周期结算单已存在（#1），幂等跳过`。
+6. 健康字段：`broker_connections.last_seen_at` / `last_push_at` / `last_push_period=2026-12` 均已刷新。
+
+要点：试玩号只有赠金入账，联调时接入实例的 `comment_regex = (?i)D-trial`、`investor_login_regex = ([0-9a-f]{8,})` 把赠金流水映射成「投资者账户」；真实 PAMM 业绩费注释按券商实际格式配正则即可。
+本次用的是终端**附着模式**（不设 `MT5_MASTER_PASSWORD`，终端已人工登录，附后校验 login/server 一致），见 §3 说明。
 
 ## 本机联调（不连 MT5）
 

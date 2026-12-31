@@ -2,7 +2,7 @@
 
 > 方案文档：[`docs/方案文档-v2.md`](docs/方案文档-v2.md)（2026-12-27 拍板稿，v2.0）
 > 线上地址：**https://updusk.com**（Cloudflare Workers Static Assets 前端 + Cloudflare Tunnel `api.updusk.com` → origin；部署见 [`docs/Cloudflare部署方案.md`](docs/Cloudflare部署方案.md)；当前 origin 为本机 Windows 的 uvicorn + PostgreSQL）
-> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；另有平台接入目录（券商/交易所，超管维护、三端可见）+ 信号源管理 / 信号源广场 / 信号源详情 + 信号源业绩自动计算（按结算流水聚合 + 净值曲线）+ 信号源分成（平台 20% 内单列、比例可调、线下结算台账）+ 接入实例 / 凭证后台化（每路对接一条实例记录，connector 只持 API Key 从后台拉取券商 / master / 费率 / 正则，健康状态与密钥轮换、租户交易所配置巡检）；后端 133 项（含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项）、connector 25 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
+> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；另有平台接入目录（券商/交易所，超管维护、三端可见）+ 信号源管理 / 信号源广场 / 信号源详情 + 信号源业绩自动计算（按结算流水聚合 + 净值曲线）+ 信号源分成（平台 20% 内单列、比例可调、线下结算台账）+ 接入实例 / 凭证后台化（每路对接一条实例记录，connector 只持 API Key 从后台拉取券商 / master / 费率 / 正则，健康状态与密钥轮换、租户交易所配置巡检）；后端 133 项（含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项）、connector 33 项（含 MT5 读取层 mock 9 项、CLI 4 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调（含零配置接入实例全链路）、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
 
 ## 一句话
 
@@ -173,7 +173,7 @@ python -m mt5_connector push  --config config.toml --period auto       # 推上�
 powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -ConnectorDir C:\forex-connector
 ```
 
-读取层（`mt5_reader.py`）已有 5 项 mock 单测，`connector` 共 25 项测试通过；`windows/register_task.ps1` 计划任务注册已在 Windows 实机验证；**真实在线联调已通过**（2026-12-30，Exness-MT5Trial5 试玩账号：`history_deals_get` 实读 → 解析 → 推送本机主系统 → 幂等重推 → 自动计算周期）。无 MT5 环境时可用样例流水回放联调：`python -m mt5_connector push --config ... --input tests/fixtures/deals_sample.json --period 2026-11`。详见 `connector/README.md`。
+读取层（`mt5_reader.py`）已有 9 项 mock 单测（含空密码附着模式），`connector` 共 33 项测试通过；`windows/register_task.ps1` 计划任务注册已在 Windows 实机验证；**真实在线联调已通过**（2026-12-30，Exness-MT5Trial5 试玩账号：`history_deals_get` 实读 → 解析 → 推送主系统 → 幂等重推 → 自动计算周期）；**零配置全链路真机联调也通过**（2026-12-31：后台建接入实例签 Key → connector 只留终端路径与 `use_server_config` 拉配置 → 实读推送 → 幂等 → 自动算周期，隔离库验证后已清理）。无 MT5 环境时可用样例流水回放联调：`python -m mt5_connector push --config ... --input tests/fixtures/deals_sample.json --period 2026-11`。详见 `connector/README.md`。
 
 ## 二期（方案模块 9~11）：风控 / 月结全自动 / 全局报表
 
@@ -285,7 +285,7 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 ```
 后端：133 passed  （规则引擎 16 + 隔离 3 + 验收 4 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 9 + 审计修复回归 19 + 密码管理 17 + 打磨回归 13 + 上线加固 9 + 接入目录 3 + 信号源 3 + 信号源业绩 2 + 信号源分成 3 + 接入实例 3）
   └ 审计修复回归 19 = test_audit_fixes.py 6（F1–F5）+ test_audit_f6_f14.py 13（F6–F14）
-connector：25 passed  （解析器 6 + 配置 8 + 客户端 6 + MT5 读取层 5）
+connector：33 passed  （解析器 6 + 配置 8 + 客户端 6 + MT5 读取层 9 + CLI 4）
 wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算兜底 + gasPrice 缓冲）
 ```
 
