@@ -2,7 +2,7 @@
 
 > 方案文档：[`docs/方案文档-v2.md`](docs/方案文档-v2.md)（2026-12-27 拍板稿，v2.0）
 > 线上地址：**https://updusk.com**（Cloudflare Workers Static Assets 前端 + Cloudflare Tunnel `api.updusk.com` → origin；部署见 [`docs/Cloudflare部署方案.md`](docs/Cloudflare部署方案.md)；当前 origin 为本机 Windows 的 uvicorn + PostgreSQL）
-> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；另有平台接入目录（券商/交易所，超管维护、三端可见）+ 信号源管理 / 信号源广场 / 信号源详情；后端 125 项（含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项）、connector 21 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
+> 状态：**一期 MVP 后端（模块 1~8）+ 前端三端 + MT5 只读 connector + USDT 打款三通道（含热钱包本地签名器）+ 二期（模块 9~11：风控扫描与没收、月结全自动、全局报表）+ 三期（PAMM API connector、晋级机制 Silver/Gold + 领导奖池、计费配额留位）+ PostgreSQL RLS 加固（全部测试在 RLS 生效下运行）+ 四期（打款异常报警、cascade 对账、同源聚类、晋级历史、审计日志查询、登录防爆破）+ 部署产物（Dockerfile 多阶段内置前端、compose、备份/恢复脚本、部署文档）已实现；另有平台接入目录（券商/交易所，超管维护、三端可见）+ 信号源管理 / 信号源广场 / 信号源详情 + 信号源业绩自动计算（按结算流水聚合 + 净值曲线）；后端 127 项（含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项）、connector 21 项（含 MT5 读取层 mock 5 项）、wallet_signer 4 项测试全绿；前端 build 通过；浏览器端到端、connector 真实联调、热钱包本地真实 EVM 与 Sepolia 真实转账均通过**。
 
 ## 一句话
 
@@ -30,7 +30,7 @@ backend/               FastAPI + SQLAlchemy 2 + PostgreSQL（一期 MVP 模块 1
     migrate_rls.py     RLS 加固迁移（创建 forex_app 角色 + RLS 策略）
     docker-entrypoint.sh  容器启动：seed → migrate_rls → uvicorn
   migrations/          SQL 迁移（001_rls.sql / 002_rls_revert.sql）
-  tests/               pytest（125 项，含 RLS 6 项 / 三期 6 项 / 四期 9 项 / 审计修复回归 19 项 / 密码管理 17 项 / 打磨回归 13 项 / 上线加固 9 项 / 接入目录 3 项 / 信号源 3 项；全部在 RLS 生效下运行）
+  tests/               pytest（127 项，含 RLS 6 项 / 三期 6 项 / 四期 9 项 / 审计修复回归 19 项 / 密码管理 17 项 / 打磨回归 13 项 / 上线加固 9 项 / 接入目录 3 项 / 信号源 3 项 / 信号源业绩 2 项；全部在 RLS 生效下运行）
 frontend/              Vue3 + Element Plus + Vite 单页应用（按角色自动切换三个端）
   src/views/admin/     总端：租户管理、全局台账、平台结算、参数模板、跨租户风控
   src/views/tenant/    子端：概览、归属树、交易账户、结算接入、台账、打款、计酬参数
@@ -243,7 +243,8 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 - **信号源详情**（`/signals/:id`，三端可用）：头部（logo、名称、状态、风险、券商、标签）+「选择该信号源（前往券商 PAMM ↗）」按钮；基本情况描述表（编号/提供方/所属券商/master 账户/策略类型/交易品种/运行起始日/最低跟随金额/费用说明/风险等级/状态/详细介绍/公告）；业绩表现卡片（人工录入或后续自动计算的收益率区间、最大回撤、胜率、运行天数、跟单人数/规模；尚未录入时显示占位）。
 - **接口**：读 `GET /api/v1/catalog/signals`（支持 `broker_id` / `risk_level` / `status` / `q` 筛选）、`GET /api/v1/catalog/signals/{id}`；管理 `GET/POST /api/v1/platform/signals`、`PATCH/DELETE /api/v1/platform/signals/{id}`（超管，审计 `signal.*`）。
 - **数据库**：`signal_sources` 为平台级表（无 `tenant_id`），RLS 仅授 `forex_app` SELECT；删除券商前若有信号源引用返回 409（可改为停用）。
-- **下一步（步骤 3）**：按 `master_account` + 券商 从结算流水自动聚合业绩写入 `stat_*` 与 `equity_curve`，`stats_source=auto`；人工录入作为兜底保留。
+- **业绩口径（步骤 3）**：基准资金 `base_capital`（默认 10000）——每期盈亏 = 匹配明细 `net_profit` 合计；收益率 = 盈亏 ÷ 基准资金 × 100%；近 N 月 = 以最新数据周期为终点往前 N 个自然月（含最新周期）盈亏合计 ÷ 基准资金；净值曲线 = 1 + 累计盈亏 ÷ 基准资金（每期节点 `{period, pnl, nav, return_pct}`）；最大回撤 = 净值峰值到谷底最大跌幅；胜率 = 盈利明细数 ÷ 非零明细数；运行天数 = `start_date`（未填则最早周期 1 号）到今天；跟单人数 = distinct 投资者账户数。
+- **业绩自动计算（步骤 3，已实现）**：导入结算单 / CSV / connector 推送 / PAMM 推送成功后自动按「券商名称 + master 账户」跨租户聚合匹配信号源的业绩（`stats_source=auto`）；超管也可在「信号源管理」点「重算业绩」/「全部重算业绩」（`POST /api/v1/platform/signals/{id}/recompute-stats`、`POST /api/v1/platform/signals/recompute-stats`，审计 `signal.recompute*`）。无匹配流水时重算返回 400 且不改动现有人工业绩（兜底保留）；`stat_aum`（跟单规模）不做自动估算，保留人工填写。
 
 ## 前端三端（同一套 SPA，按角色自动切换菜单）
 
@@ -264,7 +265,7 @@ powershell -ExecutionPolicy Bypass -File connector\windows\register_task.ps1 -Co
 ## 测试
 
 ```
-后端：125 passed  （规则引擎 16 + 隔离 3 + 验收 4 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 9 + 审计修复回归 19 + 密码管理 17 + 打磨回归 13 + 上线加固 9 + 接入目录 3 + 信号源 3）
+后端：127 passed  （规则引擎 16 + 隔离 3 + 验收 4 + connector 推送 4 + 打款三通道 7 + 二期 6 + RLS 隔离 6 + 三期 6 + 四期 9 + 审计修复回归 19 + 密码管理 17 + 打磨回归 13 + 上线加固 9 + 接入目录 3 + 信号源 3 + 信号源业绩 2）
   └ 审计修复回归 19 = test_audit_fixes.py 6（F1–F5）+ test_audit_f6_f14.py 13（F6–F14）
 connector：21 passed  （解析器 6 + 配置 6 + 客户端 4 + MT5 读取层 5）
 wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算兜底 + gasPrice 缓冲）
@@ -275,6 +276,7 @@ wallet_signer：4 passed  （calldata 编码 + 构造签名回验 + gas 估算�
 - `tests/test_polish.py`：**打磨回归**（13 项）——cascade 对账差额回退 pending、热钱包批次被没收作废明细后的收口、取消批次与执行并发防丢失更新、CSV 导入 BOM、超长 broker/tx_ref 422、建租户/建成员初始密码强度校验；动态压缩重编号、并发 external_ref 幂等、并发建租户 409、TRC20 地址大小写敏感聚类、平台模板结构校验、登录失败计数容量上限、report/cancel 批次级锁。
 - `tests/test_catalog.py`：**接入目录**（3 项）——超管增删改券商/交易所（编码自动小写、Duplicate 409）、启停后三端目录隐藏、团队长/推广员只读可见但管理接口 403、审计日志 `catalog.*` 留痕、参数校验（对接方式/打款链/官网/编码）、RLS 下 `forex_app` 对目录表只读（INSERT 被拒）。
 - `tests/test_signals.py`：**信号源**（3 项）——超管建草稿（三端不可见）→ 上架要求（必须选券商 + PAMM 链接，校验 400）→ 上架后团队长/会员可见列表与详情、筛选（券商/风险/关键词/状态）、人工业绩（stats_source=manual）→ 下线隐藏、恢复可见；编号重复 409、非法 PAMM 链接/编码/风险/日期/胜率 422、券商下有信号源禁止删除 409；审计 `signal.*`；RLS 下 `forex_app` 对 `signal_sources` 只读。
+- `tests/test_signal_stats.py`：**信号源业绩自动计算**（2 项）——纯函数口径（收益率/近 1/3/6/12 月/净值曲线/最大回撤/胜率/运行天数）；结算流水导入后自动刷新匹配信号源（券商名 + master 账户，跨租户）、不同 master/券商不影响；人工录入兜底（无流水时重算 400 且不改动）；单条/全量重算权限（超管 200、团队长/会员 403）与审计 `signal.recompute*`。
 - `tests/test_launch_hardening.py`：**上线加固**（9 项）——非开发环境默认关闭 `/docs` `/openapi.json`（`DOCS_ENABLED=1` 可开）、生产必填合法 Fernet `PAYOUT_ENC_KEY` 与 `DATABASE_URL`/`DATABASE_APP_URL`/`JWT_SECRET`、安全响应头（nosniff/DENY/no-referrer/`/api/*` no-store）、请求体 5 MiB 上限（Content-Length 与 chunked 均 413）、输入长度/条数边界、未捕获异常通用 500、seed 生产环境不回落默认口令。
 - `tests/test_phase4.py`：**四期**——异常检测纯函数（集中/复用/突增阈值）、批次异常落旗标且不置 suspect、风控扫描含打款异常、cascade 对账（差额/一致/禁用直接 paid/escrow 拒绝）、同源聚类、晋级历史与去重、审计日志（超管/团队长/推广员 403）、登录 5 次失败锁定 429 与清空、经 Cloudflare 隧道时锁定键取 `CF-Connecting-IP`（回环对端才采信，防伪造）。
 - `tests/test_audit_fixes.py`：**审计 F1–F5 回归**——部分打款批次不可取消、failed 明细占额度并阻止重复建批、取消批次释放额度且不可重试、负调整重算幂等、平台规则模板对租户计算生效、未取消批次阻止重算。

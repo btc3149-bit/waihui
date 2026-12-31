@@ -14,6 +14,7 @@ from ..deps import audit
 from ..engine.commission import compute_period
 from ..models import Tenant, TenantApiCredential
 from ..schemas import AdjustmentIn, ConnectorPushIn, SettlementItemIn
+from ..engine.signal_stats import refresh_signal_stats_for_master
 from .settlements import _do_import
 
 router = APIRouter(prefix="/pamm", tags=["pamm-connector"])
@@ -116,4 +117,7 @@ def push_pamm_settlement(
         f"period={body.period} broker={body.broker} ref={ext_ref} duplicate={out.get('duplicate')}",
     )
     db.commit()
+    if not out.get("duplicate"):
+        # 信号源业绩自动计算：流水入账成功后刷新匹配信号源（失败不影响推送结果）
+        refresh_signal_stats_for_master(body.broker, body.master_account)
     return out

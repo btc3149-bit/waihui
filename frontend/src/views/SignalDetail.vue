@@ -71,7 +71,35 @@
             </div>
           </div>
           <p v-if="s.stats_source === 'manual'" class="muted" style="margin-top: 10px; font-size: 12px">
-            以上业绩为平台人工录入，仅供参考；自动业绩计算接入后以系统按结算流水计算为准。
+            以上业绩为平台人工录入，仅供参考。
+          </p>
+          <p v-else-if="s.stats_source === 'auto'" class="muted" style="margin-top: 10px; font-size: 12px">
+            业绩由系统按信号源绑定的券商 + master 账户对应的结算流水自动聚合（跨租户），收益率以基准资金 {{ fmt(s.base_capital) }} USDT 为分母，仅供参考。
+          </p>
+
+          <template v-if="curve.length > 1">
+            <h4 style="margin: 18px 0 8px">净值曲线</h4>
+            <div class="curve-wrap">
+              <svg :viewBox="`0 0 ${CHART_W} ${CHART_H}`" preserveAspectRatio="none" class="curve-svg">
+                <line x1="0" :y1="oneY" :x2="CHART_W" :y2="oneY" stroke="#d6dde6" stroke-dasharray="4 4" stroke-width="1" />
+                <polyline :points="polyPoints" fill="none" stroke="#409eff" stroke-width="2" vector-effect="non-scaling-stroke" />
+                <circle v-for="(p, i) in chartPts" :key="i" :cx="p.x" :cy="p.y" r="2.5" fill="#409eff" />
+              </svg>
+              <div class="curve-axis">
+                <span>{{ curve[0].period }}</span>
+                <span>基准 1.0000</span>
+                <span>{{ curve[curve.length - 1].period }}</span>
+              </div>
+            </div>
+            <el-table :data="curve" size="small" border max-height="240" style="margin-top: 8px">
+              <el-table-column prop="period" label="周期" width="100" />
+              <el-table-column label="当期盈亏"><template #default="{ row }">{{ fmt(row.pnl) }}</template></el-table-column>
+              <el-table-column label="当期收益率"><template #default="{ row }"><span :class="retClass(row.return_pct)">{{ pct(row.return_pct) }}</span></template></el-table-column>
+              <el-table-column label="期末净值"><template #default="{ row }">{{ fmt(row.nav) }}</template></el-table-column>
+            </el-table>
+          </template>
+          <p v-else-if="curve.length === 1" class="muted" style="margin-top: 10px; font-size: 12px">
+            目前仅 1 个周期（{{ curve[0].period }}）流水，至少 2 个周期后展示净值曲线。
           </p>
         </template>
         <el-empty v-else description="业绩数据待接入（后续按接入的 MT5/PAMM 结算流水自动计算）" :image-size="60" />
@@ -101,6 +129,37 @@ const route = useRoute()
 const router = useRouter()
 const s = ref(null)
 const loading = ref(false)
+
+const CHART_W = 600
+const CHART_H = 160
+const curve = computed(() => (s.value && Array.isArray(s.value.equity_curve) ? s.value.equity_curve : []))
+const chartPts = computed(() => {
+  const c = curve.value
+  if (!c.length) return []
+  const navs = c.map((x) => Number(x.nav))
+  let lo = Math.min(...navs, 1)
+  let hi = Math.max(...navs, 1)
+  if (hi === lo) { hi = lo + 0.01; lo = lo - 0.01 }
+  const pad = (hi - lo) * 0.12
+  lo -= pad; hi += pad
+  const n = c.length
+  return c.map((x, i) => ({
+    x: n === 1 ? CHART_W / 2 : (i / (n - 1)) * (CHART_W - 12) + 6,
+    y: CHART_H - ((Number(x.nav) - lo) / (hi - lo)) * (CHART_H - 16) - 8,
+  }))
+})
+const polyPoints = computed(() => chartPts.value.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '))
+const oneY = computed(() => {
+  const c = curve.value
+  if (!c.length) return CHART_H - 8
+  const navs = c.map((x) => Number(x.nav))
+  let lo = Math.min(...navs, 1)
+  let hi = Math.max(...navs, 1)
+  if (hi === lo) { hi = lo + 0.01; lo = lo - 0.01 }
+  const pad = (hi - lo) * 0.12
+  lo -= pad; hi += pad
+  return CHART_H - ((1 - lo) / (hi - lo)) * (CHART_H - 16) - 8
+})
 
 const providerText = computed(() => {
   if (!s.value) return '—'
@@ -138,7 +197,7 @@ const metrics = computed(() => {
 
 const statsNote = computed(() => {
   if (!s.value) return ''
-  if (s.value.stats_source === 'auto') return `自动计算${s.value.stats_updated_at ? ' · 更新于 ' + fmtTime(s.value.stats_updated_at) : ''}`
+  if (s.value.stats_source === 'auto') return `自动计算（按结算流水聚合）${s.value.stats_updated_at ? ' · 更新于 ' + fmtTime(s.value.stats_updated_at) : ''}`
   if (s.value.stats_source === 'manual') return `人工录入${s.value.stats_updated_at ? ' · 更新于 ' + fmtTime(s.value.stats_updated_at) : ''}`
   return ''
 })
@@ -178,4 +237,9 @@ onMounted(async () => {
 .sd-stat-val { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .sd-stat-val.up { color: #e34d4d; }
 .sd-stat-val.down { color: #2f9e44; }
+.curve-wrap { background: #f7f9fb; border-radius: 6px; padding: 10px 10px 6px; }
+.curve-svg { width: 100%; height: 160px; display: block; }
+.curve-axis { display: flex; justify-content: space-between; font-size: 12px; color: #8a95a3; margin-top: 4px; }
+.up { color: #e34d4d; }
+.down { color: #2f9e44; }
 </style>

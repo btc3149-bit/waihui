@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_admin_db
 from ..deps import audit, get_current_user, require_super_admin
+from ..engine.signal_stats import recompute_signal_stats
 from ..models import Broker, SignalSource, User
 from ..schemas import SignalIn, SignalPatch
 
@@ -79,6 +80,7 @@ def _signal_out(s: SignalSource, broker: Broker | None) -> dict:
         "notice": s.notice or "",
         "tags": s.tags or [],
         "sort_order": s.sort_order,
+        "base_capital": _dec_str(s.base_capital) if s.base_capital is not None else "10000",
         "stats_source": s.stats_source or "none",
         "stats_updated_at": s.stats_updated_at.isoformat() if s.stats_updated_at else None,
         "stats": {
@@ -254,3 +256,41 @@ def delete_signal(signal_id: int, admin: User = Depends(require_super_admin), db
     audit(db, None, admin.id, "signal.delete", f"id={signal_id} code={code} name={name}")
     db.commit()
     return {"deleted": signal_id}
+
+
+# ============ 业绩重算（步骤 3） ============
+
+
+@router.post("/platform/signals/recompute-stats")
+def recompute_all_signal_stats(admin: User = Depends(require_super_admin), db: Session = Depends(get_admin_db)):
+    """按结算流水重算全部信号源业绩（无匹配流水的信号源跳过、不改动其现有业绩）。"""
+    rows = db.scalars(select(SignalSource).order_by(SignalSource.sort_order, SignalSource.id)).all()
+    results = []
+    computed = 0
+    for sig in rows:
+        res = recompute_signal_stats(db, sig)
+        if res.get("computed"):
+            computed += 1
+        results.append({"id": sig.id, "code": sig.code, "name": sig.name, **res})
+    audit(db, None, admin.id, "signal.recompute_all", f"total={len(rows)} computed={computed}")
+    db.commit()
+    return {"total": len(rows), "computed": computed, "results": results}
+
+
+@router.post("/platform/signals/{signal_id}/recompute-stats")
+def recompute_one_signal_stats(
+    signal_id: int, admin: User = Depends(require_super_admin), db: Session = Depends(get_admin_db)
+):
+    """按结算流水重算单个信号源业绩；无匹配数据时返回 400 并保持原业绩不变。"""
+    row = db.get(SignalSource, signal_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="信号源不存在")
+    res = recompute_signal_stats(db, row)
+    if not res.get("computed"):
+        db.rollback()
+        raise HTTPException(status_code=400, detail=res.get("reason") or "无法自动计算业绩")
+    audit(db, None, admin.id, "signal.recompute", f"id={signal_id} code={row.code} periods={res['periods']}")
+    db.commit()
+    db.refresh(row)
+    broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
+    return _signal_out(row, broker)

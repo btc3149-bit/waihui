@@ -6,7 +6,10 @@
     </div>
     <div class="bar">
       <span class="muted">共 {{ rows.length }} 个信号源</span>
-      <el-button type="primary" @click="openForm()">新增信号源</el-button>
+      <span>
+        <el-button :loading="recomputingAll" @click="recomputeAll">全部重算业绩</el-button>
+        <el-button type="primary" @click="openForm()">新增信号源</el-button>
+      </span>
     </div>
     <el-table :data="rows" v-loading="loading" stripe size="small">
       <el-table-column prop="sort_order" label="排序" width="64" />
@@ -45,9 +48,10 @@
           <span v-else class="muted">未填写</span>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="220" fixed="right">
+      <el-table-column label="操作" width="290" fixed="right">
         <template #default="{ row }">
           <el-button size="small" link type="primary" @click="openForm(row)">编辑</el-button>
+          <el-button size="small" link type="success" @click="recompute(row)">重算业绩</el-button>
           <el-button v-if="row.status === 'draft' || row.status === 'offline'" size="small" link type="success" @click="quickStatus(row, 'raising')">上架</el-button>
           <el-button v-else size="small" link type="warning" @click="quickStatus(row, 'offline')">下线</el-button>
           <el-button size="small" link type="danger" @click="remove(row)">删除</el-button>
@@ -114,7 +118,12 @@
         </el-form-item>
         <el-form-item label="排序"><el-input-number v-model="form.sort_order" :min="-9999" :max="9999" /></el-form-item>
 
-        <el-divider content-position="left">业绩展示（选填，人工录入兜底；留空 = 暂不展示）</el-divider>
+        <el-divider content-position="left">业绩（自动按结算流水计算；人工录入作为兜底）</el-divider>
+        <el-form-item label="基准资金">
+          <el-input v-model="form.base_capital" style="width: 200px" placeholder="10000" />
+          <span class="muted" style="margin-left: 10px">收益率 = 盈亏 ÷ 基准资金；默认 10000</span>
+        </el-form-item>
+        <p class="muted" style="font-size: 12px; margin: 0 0 10px 110px">以下业绩项可人工填写兜底（留空 = 暂不展示）；流水导入或点「重算业绩」时会被自动计算结果覆盖。</p>
         <el-row :gutter="12">
           <el-col :span="8"><el-form-item label="累计收益率%"><el-input v-model="form.stat_return_total" placeholder="如 12.5" /></el-form-item></el-col>
           <el-col :span="8"><el-form-item label="近1月%"><el-input v-model="form.stat_return_1m" /></el-form-item></el-col>
@@ -155,12 +164,13 @@ const rows = ref([])
 const brokers = ref([])
 const loading = ref(false)
 const saving = ref(false)
+const recomputingAll = ref(false)
 const dlg = ref(false)
 
 const emptyForm = () => ({
   id: null, name: '', code: '', status: 'draft', broker_id: null, master_account: '', pamm_url: '', logo_url: '',
   provider: 'platform', provider_name: '', strategy_type: '', symbols: [], risk_level: 'medium', start_date: '',
-  min_follow_amount: '0', fee_note: '', summary: '', description: '', notice: '', tags: [], sort_order: 0,
+  min_follow_amount: '0', fee_note: '', summary: '', description: '', notice: '', tags: [], sort_order: 0, base_capital: '10000',
   stat_return_total: '', stat_return_1m: '', stat_return_3m: '', stat_return_6m: '', stat_return_12m: '',
   stat_max_drawdown: '', stat_win_rate: '', stat_running_days: '', stat_followers: '', stat_aum: '',
 })
@@ -187,7 +197,7 @@ function openForm(row) {
       pamm_url: row.pamm_url, logo_url: row.logo_url, provider: row.provider, provider_name: row.provider_name,
       strategy_type: row.strategy_type, symbols: [...row.symbols], risk_level: row.risk_level, start_date: row.start_date,
       min_follow_amount: row.min_follow_amount, fee_note: row.fee_note, summary: row.summary, description: row.description,
-      notice: row.notice, tags: [...row.tags], sort_order: row.sort_order,
+      notice: row.notice, tags: [...row.tags], sort_order: row.sort_order, base_capital: row.base_capital ?? '10000',
       stat_return_total: row.stats.return_total ?? '', stat_return_1m: row.stats.return_1m ?? '',
       stat_return_3m: row.stats.return_3m ?? '', stat_return_6m: row.stats.return_6m ?? '',
       stat_return_12m: row.stats.return_12m ?? '', stat_max_drawdown: row.stats.max_drawdown ?? '',
@@ -206,7 +216,7 @@ function buildPayload() {
     symbols: form.symbols, risk_level: form.risk_level, start_date: form.start_date.trim(),
     min_follow_amount: String(form.min_follow_amount || '0').trim() || '0', fee_note: form.fee_note,
     summary: form.summary, description: form.description, notice: form.notice, tags: form.tags,
-    sort_order: form.sort_order || 0,
+    sort_order: form.sort_order || 0, base_capital: String(form.base_capital || '10000').trim() || '10000',
   }
   for (const k of STAT_KEYS) {
     const v = form[k]
@@ -247,6 +257,30 @@ async function quickStatus(row, status) {
     await load()
   } catch (err) {
     ElMessage.error(errMsg(err))
+  }
+}
+
+async function recompute(row) {
+  try {
+    const r = await api.post(`/platform/signals/${row.id}/recompute-stats`)
+    const n = (r.data.equity_curve || []).length
+    ElMessage.success(`业绩已自动重算：${n} 个周期，跟单人数 ${r.data.stats.followers ?? '—'}，累计收益 ${r.data.stats.return_total ?? '—'}%`)
+    await load()
+  } catch (err) {
+    ElMessage.error(errMsg(err))
+  }
+}
+
+async function recomputeAll() {
+  recomputingAll.value = true
+  try {
+    const r = await api.post('/platform/signals/recompute-stats')
+    ElMessage.success(`已重算 ${r.data.computed} / ${r.data.total} 个信号源（无匹配流水的跳过，人工录入保持不变）`)
+    await load()
+  } catch (err) {
+    ElMessage.error(errMsg(err))
+  } finally {
+    recomputingAll.value = false
   }
 }
 

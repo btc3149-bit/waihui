@@ -25,7 +25,7 @@
 - `docs/` 方案文档（v1 历史、v2 拍板稿）
 - `backend/app/` 应用代码
 - `backend/migrations/` SQL 迁移（RLS）
-- `backend/tests/` 测试（125 项）
+- `backend/tests/` 测试（127 项）
 - `scripts/` 备份/恢复脚本（backup.sh / restore.sh / local-backup.ps1）；部署说明在 `docs/部署文档.md`；上线检查清单 `docs/上线检查清单.md`
 - `frontend/` 前端（Vue3 + Element Plus + Vite；三端按角色切换）
 - `connector/` MT5 只读 connector（Windows VPS 专用；解析器与推送客户端跨平台可测）
@@ -42,7 +42,7 @@
 - 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
 - 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
-- 测试：`cd backend && python -m pytest -q`（125 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项）。
+- 测试：`cd backend && python -m pytest -q`（127 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项）。
 
 ## 四期约定（运营加固）
 
@@ -89,4 +89,5 @@
 - `seed`：显式 `ADMIN_PASSWORD` 一律校验强度（≥8 且字母+数字）；非开发环境不回落默认口令。
 - 接入目录（步骤 1）：`brokers` / `exchanges` 为平台级目录（无 `tenant_id`），RLS 仅 `SELECT` 给 `forex_app`（写入超管走 superuser）；读接口 `GET /catalog/brokers|exchanges`（已登录可见，只返回 `enabled`），管理接口 `/platform/brokers|exchanges`（超管，写审计 `catalog.broker.*` / `catalog.exchange.*`）；`python -m app.seed_catalog` 幂等写入首批条目（EC Markets / 德普 Doo Prime / 山海证券 ZFX；Binance）；结算/账户的 `broker` 仍是字符串，前端用目录 name 做下拉建议（可手输，兼容历史）。
 - 信号源（步骤 2）：`signal_sources` 平台级表（无 `tenant_id`），RLS 仅 `SELECT` 给 `forex_app`；读接口 `GET /catalog/signals`（已登录可见，只暴露 `raising/running/paused`，支持 broker_id/risk_level/status/q 筛选）、`GET /catalog/signals/{id}`；管理接口 `/platform/signals`（超管 CRUD，审计 `signal.create/update/delete`）；非草稿必须绑定存在券商 + 合法 `http(s)` PAMM 链接；`master_account` 留给步骤 3 业绩聚合；`stat_*` / `stats_source`(none|manual|auto) / `equity_curve` 字段已预留，人工业绩录入即 `manual`；券商下有信号源时禁止删除券商（409）。
+- 信号源业绩自动计算（步骤 3）：`app/engine/signal_stats.py`（纯函数 `compute_signal_stats` + `recompute_signal_stats` + `refresh_signal_stats_for_master`）；匹配口径 `Settlement.broker == broker.name 且 master_account 相等`（跨租户，admin 会话）；导入成功后自动刷新（settlements import / import-csv / connector / pamm，失败只记日志不影响导入）；`POST /platform/signals/{id}/recompute-stats`、`POST /platform/signals/recompute-stats`（超管，审计 `signal.recompute*`）；无匹配流水返回 400、不改动人工业绩；`base_capital` 默认 10000（生产库已 ALTER 加列）；`stat_aum` 不自动估算。
 - 本机备份：`scripts/local-backup.ps1`（每日计划任务 `ForexBackup`；口令只在 `C:/Users/<user>/.capy/work/updusk_backup_pass.txt` 与用户环境变量 `BACKUP_PASSPHRASE`，不入库不打印；rclone remote `r2updusk` 存在时自动上传 R2）。

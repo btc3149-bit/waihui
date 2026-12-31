@@ -393,6 +393,7 @@ class _SignalFields(BaseModel):
     notice: str = Field(default="", max_length=4000)
     tags: list[str] = Field(default_factory=list, max_length=10)
     sort_order: int = Field(default=0, ge=-100000, le=100000)
+    base_capital: Decimal = Field(default=Decimal("10000"), ge=1, le=Decimal("1000000000000"))
     # 业绩（人工录入兜底；步骤 3 接入自动计算）
     stat_return_total: Decimal | None = Field(default=None, ge=-100, le=100000)
     stat_return_1m: Decimal | None = Field(default=None, ge=-100, le=100000)
@@ -464,6 +465,7 @@ class SignalPatch(BaseModel):
     notice: str | None = Field(default=None, max_length=4000)
     tags: list[str] | None = Field(default=None, max_length=10)
     sort_order: int | None = Field(default=None, ge=-100000, le=100000)
+    base_capital: Decimal | None = Field(default=None, ge=1, le=Decimal("1000000000000"))
     stat_return_total: Decimal | None = Field(default=None, ge=-100, le=100000)
     stat_return_1m: Decimal | None = Field(default=None, ge=-100, le=100000)
     stat_return_3m: Decimal | None = Field(default=None, ge=-100, le=100000)

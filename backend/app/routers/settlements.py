@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from ..deps import get_db_with_tenant, audit, require_tenant_leader, require_tenant_member
 from ..engine.commission import compute_period
+from ..engine.signal_stats import refresh_signal_stats_for_master
 from ..models import MemberNode, Settlement, SettlementAdjustment, SettlementItem, TradingAccount, User
 from ..schemas import AdjustmentIn, ComputeIn, CsvImportIn, SettlementImportIn, SettlementItemIn
 
@@ -174,7 +175,7 @@ def import_settlement(
     user: User = Depends(require_tenant_leader),
     db: Session = Depends(get_db_with_tenant),
 ):
-    return _do_import(
+    out = _do_import(
         db,
         user.tenant_id,
         user.id,
@@ -185,6 +186,10 @@ def import_settlement(
         body.items,
         body.adjustments,
     )
+    if not out.get("duplicate"):
+        # 信号源业绩自动计算：导入成功后按券商 + master 账户刷新匹配信号源（失败不影响导入）
+        refresh_signal_stats_for_master(body.broker, body.master_account)
+    return out
 
 
 @router.post("/import-csv")
@@ -226,9 +231,12 @@ def import_csv(
                 raise ValueError(f"未知 record_type: {record_type}")
         except (InvalidOperation, ValueError) as exc:
             raise HTTPException(status_code=400, detail=f"CSV 第 {i} 行解析失败：{exc}") from exc
-    return _do_import(
+    out = _do_import(
         db, user.tenant_id, user.id, body.period, body.broker, body.master_account, "csv", items, adjustments
     )
+    if not out.get("duplicate"):
+        refresh_signal_stats_for_master(body.broker, body.master_account)
+    return out
 
 
 @router.get("")

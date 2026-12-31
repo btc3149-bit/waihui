@@ -80,7 +80,7 @@ python -m app.seed            # 建表 + 创建平台超管
 python -m app.migrate_rls     # 建 forex_app 角色 + 22 张表 RLS 策略（共 23 条策略，可重复执行）
 python -m app.seed_catalog    # 接入目录初始条目（券商/交易所，幂等）
 
-python -m pytest -q           # 期望 125 passed
+python -m pytest -q           # 期望 127 passed
 ```
 
 > 如果 `FOREX_APP_PASSWORD` 设置了，`migrate_rls` 会用它设置 `forex_app` 的密码：

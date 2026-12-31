@@ -428,6 +428,7 @@ class SignalSource(Base):
     notice: Mapped[str] = mapped_column(Text, default="")
     tags: Mapped[list] = mapped_column(JSON, default=list)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    base_capital: Mapped[Decimal] = mapped_column(MONEY, default=Decimal("10000"))  # 业绩计算基准资金
     # 业绩（步骤 3 自动计算；stats_source = none | manual | auto）
     stat_return_total: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     stat_return_1m: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
