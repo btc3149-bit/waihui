@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from mt5_connector.config import load_config
+from mt5_connector.config import apply_server_config, load_config
 
 BASE = """
 [mt5]
@@ -74,3 +74,45 @@ def test_mt5_section_optional(workdir):
     text = "[push]\napi_base_url = 'https://main.example.com'\nbroker = 'Exness'\n"
     cfg = load_config(_write(workdir, text))
     assert cfg.mt5 is None and cfg.push.master_account == ""
+
+
+def test_use_server_config_relaxes_broker_and_mt5_login(workdir):
+    """步骤 5：use_server_config = true 时券商/master/登录号/服务器可由后台接入实例下发。"""
+    text = (
+        "[mt5]\nterminal_path = 'C:/MT5/terminal64.exe'\n\n"
+        "[push]\napi_base_url = 'https://main.example.com'\nuse_server_config = true\n"
+    )
+    cfg = load_config(_write(workdir, text))
+    assert cfg.push.use_server_config is True and cfg.push.broker == ""
+    assert cfg.mt5.login == 0 and cfg.mt5.server == "" and cfg.push.master_account == ""
+
+
+def test_apply_server_config_merges_remote_fields(workdir):
+    text = (
+        "[mt5]\nterminal_path = 'C:/MT5/terminal64.exe'\n\n"
+        "[push]\napi_base_url = 'https://main.example.com'\nuse_server_config = true\n"
+    )
+    cfg = load_config(_write(workdir, text))
+    remote = {
+        "instance_name": "EC 主账户1",
+        "broker": "EC Markets",
+        "master_account": "88001234",
+        "mt5_server": "ECMarkets-Live",
+        "fee_rate": "0.2500",
+        "comment_regex": "(?i)业绩费",
+        "investor_login_regex": "(\\d{6,})",
+        "deal_types": [2, 3],
+        "hwm_flag": False,
+    }
+    merged = apply_server_config(cfg, remote)
+    assert merged.push.broker == "EC Markets" and merged.push.master_account == "88001234"
+    assert merged.push.fee_rate == Decimal("0.25") and merged.push.comment_regex == "(?i)业绩费"
+    assert merged.push.deal_types == (2, 3) and merged.push.hwm_flag is False
+    # [mt5] 缺省 login/server 由后台下发补齐；terminal_path 仍用本机
+    assert merged.mt5.login == 88001234 and merged.mt5.server == "ECMarkets-Live"
+    assert merged.mt5.terminal_path == "C:/MT5/terminal64.exe"
+    # 后台配置非法（费率/正则）→ ValueError
+    with pytest.raises(ValueError):
+        apply_server_config(cfg, {**remote, "fee_rate": "0"})
+    with pytest.raises(ValueError):
+        apply_server_config(cfg, {**remote, "comment_regex": "("})

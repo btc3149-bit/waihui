@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from mt5_connector.client import PushError, push_settlement, whoami
+from mt5_connector.client import PushError, fetch_config, push_settlement, whoami
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -83,3 +83,20 @@ def test_whoami(server):
 def test_connection_error_raises_push_error():
     with pytest.raises(PushError):
         push_settlement("http://127.0.0.1:1", "fx", {}, timeout=1)
+
+
+def test_fetch_config(server):
+    _Handler.body = {"instance_id": 1, "broker": "EC Markets", "master_account": "M-100", "fee_rate": "0.2000"}
+    out = fetch_config(server, "fx_test")
+    assert out["broker"] == "EC Markets" and out["master_account"] == "M-100"
+    assert _Handler.captured["method"] == "GET"
+    assert _Handler.captured["path"] == "/api/v1/connector/config"
+    assert _Handler.captured["headers"]["x-api-key"] == "fx_test"
+
+
+def test_fetch_config_http_error_raises(server):
+    _Handler.status = 404
+    _Handler.body = {"detail": "该 API 凭证未绑定接入实例"}
+    with pytest.raises(PushError) as exc:
+        fetch_config(server, "fx_test")
+    assert "404" in str(exc.value)

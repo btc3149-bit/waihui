@@ -25,7 +25,7 @@
 - `docs/` 方案文档（v1 历史、v2 拍板稿）
 - `backend/app/` 应用代码
 - `backend/migrations/` SQL 迁移（RLS）
-- `backend/tests/` 测试（130 项）
+- `backend/tests/` 测试（133 项）
 - `scripts/` 备份/恢复脚本（backup.sh / restore.sh / local-backup.ps1）；部署说明在 `docs/部署文档.md`；上线检查清单 `docs/上线检查清单.md`
 - `frontend/` 前端（Vue3 + Element Plus + Vite；三端按角色切换）
 - `connector/` MT5 只读 connector（Windows VPS 专用；解析器与推送客户端跨平台可测）
@@ -42,7 +42,7 @@
 - 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
 - 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
-- 测试：`cd backend && python -m pytest -q`（130 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项）。
+- 测试：`cd backend && python -m pytest -q`（133 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项）。
 
 ## 四期约定（运营加固）
 
@@ -74,7 +74,7 @@
 ## RLS 加固约定
 
 - 双引擎：`engine_admin`（superuser，DDL/迁移/超管路由，绕过 RLS）+ `engine`（`forex_app` 角色，团队长/推广员/connector，受 RLS 约束）。
-- 迁移：`cd backend && python -m app.migrate_rls`（创建 `forex_app` 角色 + 23 张表 RLS 策略，共 24 条，含 tier_histories 与 `rule_configs_platform_template_read`；`001_rls.sql` 自带 `DROP POLICY IF EXISTS`，可重复执行）；回滚 `--revert`；设 `FOREX_APP_PASSWORD` 时会 `ALTER ROLE forex_app` 设密码。
+- 迁移：`cd backend && python -m app.migrate_rls`（创建 `forex_app` 角色 + 24 张表 RLS 策略，共 25 条，含 tier_histories、`rule_configs_platform_template_read` 与 `broker_connections_isolation`；`001_rls.sql` 自带 `DROP POLICY IF EXISTS`，可重复执行）；回滚 `--revert`；设 `FOREX_APP_PASSWORD` 时会 `ALTER ROLE forex_app` 设密码。
 - 应用连接配 `DATABASE_APP_URL=postgresql+psycopg2://forex_app:<FOREX_APP_PASSWORD>@host/db`（本机 `backend/.env` 已配）；未配时两个引擎都用 superuser，RLS 测试自动跳过。
 - `get_db_with_tenant`（deps.py）在每条请求开始时 `SET LOCAL app.tenant_id`；超管路由用 `get_admin_db`（不设 tenant_id，绕过 RLS）。
 - `tenant_api_credentials` 不启用 RLS（connector 认证表，查询时还没设租户上下文）。
@@ -91,4 +91,5 @@
 - 信号源（步骤 2）：`signal_sources` 平台级表（无 `tenant_id`），RLS 仅 `SELECT` 给 `forex_app`；读接口 `GET /catalog/signals`（已登录可见，只暴露 `raising/running/paused`，支持 broker_id/risk_level/status/q 筛选）、`GET /catalog/signals/{id}`；管理接口 `/platform/signals`（超管 CRUD，审计 `signal.create/update/delete`）；非草稿必须绑定存在券商 + 合法 `http(s)` PAMM 链接；`master_account` 留给步骤 3 业绩聚合；`stat_*` / `stats_source`(none|manual|auto) / `equity_curve` 字段已预留，人工业绩录入即 `manual`；券商下有信号源时禁止删除券商（409）。
 - 信号源业绩自动计算（步骤 3）：`app/engine/signal_stats.py`（纯函数 `compute_signal_stats` + `recompute_signal_stats` + `refresh_signal_stats_for_master`）；匹配口径 `lower(trim(Settlement.broker)) in (broker.name, broker.code) 且 trim(master_account) 相等`（跨租户，admin 会话）；导入成功后自动刷新（settlements import / import-csv / connector / pamm，失败只记日志不影响导入）；`POST /platform/signals/{id}/recompute-stats`、`POST /platform/signals/recompute-stats`（超管，审计 `signal.recompute*`）；无匹配流水返回 400、不改动人工业绩；`base_capital` 默认 10000（生产库已 ALTER 加列）；`stat_aum` 不自动估算。
 - 信号源分成（步骤 4）：`app/engine/signal_shares.py`（`generate_signal_shares`）；`signal_shares` 平台级表（唯一约束 signal_source_id+period），RLS 仅 `forex_app` SELECT；`SignalSource.platform_share_pct`（0~100，生产库已 ALTER 加列）；口径 = 匹配流水客户利润 × 20% × 分成比例%（按租户分别算再汇总，亏损月为负；券商匹配同业绩：名称或编码）；仅「已上架 + 已绑券商 + 有 master + 比例>0」生成；已 `settled` 行跳过不改、未结算行刷新、失配未结算行清理；月结 `close_period` 同步生成；接口 `GET/POST /platform/signal-shares*`、`PATCH /platform/signal-shares/{id}`（超管，审计 `signal_share.*`）；同一「券商 + master」只能绑一个信号源（API 409 + 部分唯一索引 `uq_signal_sources_broker_master` 兜底）；`001_rls.sql` 末尾含旧库增量列 ALTER（`base_capital` / `platform_share_pct`，`ADD COLUMN IF NOT EXISTS` 幂等）。
+- 接入实例（步骤 5）：`app/routers/connections.py` + `app/engine/connections.py`；`broker_connections` 租户隔离表（RLS `broker_connections_isolation`，唯一 `tenant_id+broker_id+master_account` 名为 `uq_conn_tenant_broker_master`）；超管接口 `GET/POST /platform/connections`、`PATCH/DELETE /platform/connections/{id}`、`POST /platform/connections/{id}/rotate-key`（审计 `connection.*`），创建可 `issue_key` 同时签发凭证（`fx_` 前缀，只存 sha256 + 前缀，明文只回一次），轮换/删除立即吊销旧凭证；`GET /platform/exchange-configs` 超管只读巡检租户交易所配置（只回掩码，不返回密钥）；connector 入口 `GET /connector/config`（`X-API-Key`，返回实例名/券商/master/`mt5_server`/费率/正则/deal_types/hwm_flag；未绑定 404、停用 403）；`whoami`/`config`/`check` 刷新 `broker_connections.last_seen_at` 与 `tenant_api_credentials.last_used_at`，非重复推送刷新 `last_push_at`/`last_push_period`；`001_rls.sql` 末尾 `ALTER TABLE tenant_api_credentials ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ`；connector `use_server_config = true` 时从 `/connector/config` 合并券商/master/费率/正则并回填 MT5 登录号与服务器。
 - 本机备份：`scripts/local-backup.ps1`（每日计划任务 `ForexBackup`；口令只在 `C:/Users/<user>/.capy/work/updusk_backup_pass.txt` 与用户环境变量 `BACKUP_PASSPHRASE`，不入库不打印；rclone remote `r2updusk` 存在时自动上传 R2）。

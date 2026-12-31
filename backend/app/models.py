@@ -343,6 +343,7 @@ class TenantApiCredential(Base):
     key_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
     key_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="active")  # active | revoked
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 最近一次被 connector 使用
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -475,5 +476,38 @@ class SignalShare(Base):
     status: Mapped[str] = mapped_column(String(16), default="accrued")  # accrued 已计提 | settled 已线下结算
     settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     settled_note: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class BrokerConnection(Base):
+    """接入实例（步骤 5）：超管在后台登记的一路真实对接（MT5 只读 connector / PAMM API），
+    绑定「租户 + 券商 + master 账户 + API 凭证」，并记录 connector 的最近连接与最近推送（健康状态）。
+
+    connector 只持 API Key + 本地 MT5 终端路径；券商/master/费率/注释正则等从
+    GET /api/v1/connector/config 拉取（后台改完即生效）。
+    """
+
+    __tablename__ = "broker_connections"
+    __table_args__ = (UniqueConstraint("tenant_id", "broker_id", "master_account", name="uq_conn_tenant_broker_master"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), default="mt5")  # mt5 | pamm_api
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    broker_id: Mapped[int] = mapped_column(ForeignKey("brokers.id"), nullable=False, index=True)
+    master_account: Mapped[str] = mapped_column(String(64), default="")
+    mt5_server: Mapped[str] = mapped_column(String(80), default="")
+    fee_rate: Mapped[Decimal] = mapped_column(Numeric(8, 4), default=Decimal("0.20"))
+    comment_regex: Mapped[str] = mapped_column(String(200), default=r"(?i)(performance|profit\s*fee|pamm|业绩费)")
+    investor_login_regex: Mapped[str] = mapped_column(String(120), default=r"(\d{5,})")
+    deal_types: Mapped[list] = mapped_column(JSON, default=lambda: [2])
+    hwm_flag: Mapped[bool] = mapped_column(Boolean, default=True)
+    note: Mapped[str] = mapped_column(String(300), default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    credential_id: Mapped[int | None] = mapped_column(ForeignKey("tenant_api_credentials.id"), nullable=True, index=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_push_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_push_period: Mapped[str] = mapped_column(String(7), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

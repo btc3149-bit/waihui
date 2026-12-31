@@ -20,3 +20,7 @@ hwm_flag = true
 timeout_seconds = 30
 # 本机联调才用（正式环境必须 https）：
 # allow_http = true
+# 步骤 5：设为 true 后，broker / master_account / fee_rate / comment_regex / investor_login_regex /
+# deal_types / hwm_flag 以及 [mt5] 的 login / server 均从后台「接入管理 → 接入实例」按 API Key 拉取
+# （此时 [push].broker 与 [mt5].login/server 可省略，只需 api_base_url、api_key_env 与 terminal_path）
+# use_server_config = false

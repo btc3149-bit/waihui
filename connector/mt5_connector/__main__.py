@@ -5,8 +5,8 @@ import os
 import sys
 from pathlib import Path
 
-from .client import PushError, push_settlement, whoami
-from .config import load_config
+from .client import PushError, fetch_config, push_settlement, whoami
+from .config import apply_server_config, load_config
 from .mt5_reader import read_master_deals
 from .parser import build_settlement, period_range, previous_period
 
@@ -38,6 +38,27 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[connector] 配置错误：{exc}", file=sys.stderr)
         return 2
 
+    if cfg.push.use_server_config:
+        # 步骤 5：后台接入实例下发券商/master/费率/正则等，本机只留 API Key 与终端路径
+        key = os.environ.get(cfg.push.api_key_env)
+        if not key:
+            print(f"[connector] 环境变量 {cfg.push.api_key_env} 未设置（API Key）", file=sys.stderr)
+            return 2
+        try:
+            remote = fetch_config(cfg.push.api_base_url, key, cfg.push.timeout_seconds)
+        except PushError as exc:
+            print(f"[connector] {exc}", file=sys.stderr)
+            return 1
+        try:
+            cfg = apply_server_config(cfg, remote)
+        except ValueError as exc:
+            print(f"[connector] 后台配置无效：{exc}", file=sys.stderr)
+            return 2
+        print(
+            f"[connector] 已加载后台接入实例：{remote.get('instance_name') or '(未命名)'} / {cfg.push.broker} / master {cfg.push.master_account}",
+            file=sys.stderr,
+        )
+
     if args.cmd == "check":
         key = os.environ.get(cfg.push.api_key_env)
         if not key:
@@ -67,6 +88,9 @@ def main(argv: list[str] | None = None) -> int:
     else:
         if cfg.mt5 is None:
             print("[connector] 配置缺少 [mt5] 段，且未提供 --input", file=sys.stderr)
+            return 2
+        if not cfg.mt5.login or not cfg.mt5.server:
+            print("[connector] 无法确定 MT5 登录号/服务器（use_server_config 时需后台实例 master_account 为数字且填了 mt5_server）", file=sys.stderr)
             return 2
         password = os.environ.get(cfg.mt5.password_env)
         if not password:

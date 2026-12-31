@@ -56,6 +56,8 @@ ALTER TABLE exchanges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE signal_sources ENABLE ROW LEVEL SECURITY;
 -- 信号源分成台账（平台级，无 tenant_id）：全租户只读，写入仅超管
 ALTER TABLE signal_shares ENABLE ROW LEVEL SECURITY;
+-- 接入实例（步骤 5）：带 tenant_id，按租户隔离（超管后台走 superuser；connector 拉配置走租户上下文）
+ALTER TABLE broker_connections ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================
 -- 3. RLS 策略
@@ -241,6 +243,12 @@ CREATE POLICY signal_shares_read_all ON signal_shares
     FOR SELECT TO forex_app
     USING (true);
 
+DROP POLICY IF EXISTS broker_connections_isolation ON broker_connections;
+CREATE POLICY broker_connections_isolation ON broker_connections
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+
 -- ============================================================
 -- 4. 安全护栏
 -- ============================================================
@@ -265,3 +273,4 @@ ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS platform_share_pct NUMERIC(8
 -- 同一「券商 + master 账户」只能绑定一个信号源（仅约束非空 master；API 层已有 409 校验，这里兜底并发）
 CREATE UNIQUE INDEX IF NOT EXISTS uq_signal_sources_broker_master ON signal_sources (broker_id, master_account)
     WHERE broker_id IS NOT NULL AND master_account <> '';
+ALTER TABLE tenant_api_credentials ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;

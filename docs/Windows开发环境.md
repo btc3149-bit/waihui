@@ -77,10 +77,10 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 cd backend
 $env:ADMIN_USERNAME="admin"; $env:ADMIN_PASSWORD="你的超管密码"
 python -m app.seed            # 建表 + 创建平台超管
-python -m app.migrate_rls     # 建 forex_app 角色 + 23 张表 RLS 策略（共 24 条策略，可重复执行）
+python -m app.migrate_rls     # 建 forex_app 角色 + 24 张表 RLS 策略（共 25 条策略，可重复执行）
 python -m app.seed_catalog    # 接入目录初始条目（券商/交易所，幂等）
 
-python -m pytest -q           # 期望 130 passed
+python -m pytest -q           # 期望 133 passed
 ```
 
 > 如果 `FOREX_APP_PASSWORD` 设置了，`migrate_rls` 会用它设置 `forex_app` 的密码：
@@ -111,7 +111,7 @@ npm run build    # 产出 dist/，后端（uvicorn）会直接托管：http://12
 # connector（Windows 上可以真机跑 MT5 reader；纯测试不需要 MT5 包）
 cd connector
 pip install -r requirements.txt   # MetaTrader5 仅 win32 会装
-python -m pytest -q               # 期望 21 passed（含 MT5 读取层 mock 5 项）
+python -m pytest -q               # 期望 25 passed（含 MT5 读取层 mock 5 项）
 
 # 热钱包签名器
 cd ..\wallet_signer

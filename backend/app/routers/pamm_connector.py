@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db, rls_enabled, set_tenant_context
 from ..deps import audit
 from ..engine.commission import compute_period
+from ..engine.connections import touch_pushed, touch_seen
 from ..models import Tenant, TenantApiCredential
 from ..schemas import AdjustmentIn, ConnectorPushIn, SettlementItemIn
 from ..engine.signal_stats import refresh_signal_stats_for_master
@@ -20,7 +21,7 @@ from .settlements import _do_import
 router = APIRouter(prefix="/pamm", tags=["pamm-connector"])
 
 
-def _tenant_by_api_key(db: Session, api_key: str | None) -> Tenant:
+def _tenant_and_cred(db: Session, api_key: str | None) -> tuple[Tenant, TenantApiCredential]:
     if not api_key:
         raise HTTPException(status_code=401, detail="缺少 X-API-Key")
     key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
@@ -35,7 +36,7 @@ def _tenant_by_api_key(db: Session, api_key: str | None) -> Tenant:
     tenant = db.get(Tenant, cred.tenant_id)
     if tenant is None or tenant.status != "active":
         raise HTTPException(status_code=403, detail="租户已停用")
-    return tenant
+    return tenant, cred
 
 
 @router.get("/whoami")
@@ -43,8 +44,12 @@ def whoami(
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
     db: Session = Depends(get_db),
 ):
-    """PAMM connector 连通性自检。"""
-    tenant = _tenant_by_api_key(db, x_api_key)
+    """PAMM connector 连通性自检；同时刷新凭证/接入实例最近连接时间。"""
+    tenant, cred = _tenant_and_cred(db, x_api_key)
+    if rls_enabled():
+        set_tenant_context(db, tenant.id)
+    touch_seen(db, cred)
+    db.commit()
     return {"tenant_id": tenant.id, "tenant_code": tenant.code, "tenant_name": tenant.name, "source": "pamm_api"}
 
 
@@ -61,7 +66,7 @@ def push_pamm_settlement(
     - 幂等键前缀 pamm:（同一租户的 MT5 和 PAMM 推送互不冲突）
     - 自动计算该周期佣金（同 MT5 connector）
     """
-    tenant = _tenant_by_api_key(db, x_api_key)
+    tenant, cred = _tenant_and_cred(db, x_api_key)
     if rls_enabled():
         set_tenant_context(db, tenant.id)
 
@@ -116,6 +121,10 @@ def push_pamm_settlement(
         "pamm.push",
         f"period={body.period} broker={body.broker} ref={ext_ref} duplicate={out.get('duplicate')}",
     )
+    if not out.get("duplicate"):
+        touch_pushed(db, cred, body.period)
+    else:
+        touch_seen(db, cred)
     db.commit()
     if not out.get("duplicate"):
         # 信号源业绩自动计算：流水入账成功后刷新匹配信号源（失败不影响推送结果）

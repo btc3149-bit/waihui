@@ -27,8 +27,20 @@ pip install -r requirements.txt     # 只会装 MetaTrader5（仅 Windows）
 
 ## 3. 配置
 
-复制 `config.example.toml` 为 `config.toml` 并按实际填（账户号、券商名、正则）。
-**密码和 API Key 不写进文件**，只放环境变量：
+推荐**后台接入实例模式**（步骤 5）：超管在总端「接入管理 → 接入实例」登记券商 / master 账户 / 服务器 / 费率 / 正则并签发 API Key，connector 本机只配终端路径与 `use_server_config = true`，启动时调 `GET /api/v1/connector/config` 自动拉取，换券商/改费率不必再改 VPS 上的配置：
+
+```toml
+[mt5]
+terminal_path = 'C:\Program Files\MetaTrader 5\terminal64.exe'
+password_env = 'MT5_MASTER_PASSWORD'
+
+[push]
+api_base_url = 'https://updusk.com'
+api_key_env = 'FOREX_CONNECTOR_API_KEY'
+use_server_config = true
+```
+
+也可以继续用传统本地配置（不写 `use_server_config`，则在 `config.toml` 里填 `broker` / `master_account` / 正则）。**密码和 API Key 不写进文件**，只放环境变量：
 
 ```powershell
 setx MT5_MASTER_PASSWORD "master账户密码"

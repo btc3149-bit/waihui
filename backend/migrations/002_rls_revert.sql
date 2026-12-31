@@ -53,6 +53,8 @@ DROP POLICY IF EXISTS brokers_read_all ON brokers;
 DROP POLICY IF EXISTS exchanges_read_all ON exchanges;
 DROP POLICY IF EXISTS signal_sources_read_all ON signal_sources;
 DROP POLICY IF EXISTS signal_shares_read_all ON signal_shares;
+ALTER TABLE broker_connections DISABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS broker_connections_isolation ON broker_connections;
 
 -- 删除函数
 DROP FUNCTION IF EXISTS app_tenant_matches(INT);

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import Base, engine_admin
-from .routers import audit, auth, catalog, connector, ledger, members, pamm_connector, payouts, platform, settlements, signals, tenants
+from .routers import audit, auth, catalog, connections, connector, ledger, members, pamm_connector, payouts, platform, settlements, signals, tenants
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
 # 文档路径：关闭 API 文档时这些路径由 SPA fallback 明确拒绝（否则会回 index.html）
@@ -144,6 +144,7 @@ def build_app() -> FastAPI:
         tenants.router,
         catalog.router,
         signals.router,
+        connections.router,
         members.router,
         settlements.router,
         connector.router,

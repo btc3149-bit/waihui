@@ -520,3 +520,93 @@ class SignalSharePatch(BaseModel):
 
     status: Literal["accrued", "settled"]
     note: str | None = Field(default=None, max_length=200)
+
+
+# ============ 接入实例（步骤 5） ============
+def _check_regex(v: str, name: str) -> str:
+    try:
+        re.compile(v)
+    except re.error as exc:
+        raise ValueError(f"{name} 不是合法正则：{exc}") from exc
+    return v
+
+
+class ConnectionIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    kind: Literal["mt5", "pamm_api"] = "mt5"
+    tenant_id: int
+    broker_id: int
+    master_account: str = Field(default="", max_length=64)
+    mt5_server: str = Field(default="", max_length=80)
+    fee_rate: Decimal = Field(default=Decimal("0.20"), gt=0, le=1)
+    comment_regex: str = Field(default=r"(?i)(performance|profit\s*fee|pamm|业绩费)", max_length=200)
+    investor_login_regex: str = Field(default=r"(\d{5,})", max_length=120)
+    deal_types: list[int] = Field(default_factory=lambda: [2], min_length=1, max_length=8)
+    hwm_flag: bool = True
+    note: str = Field(default="", max_length=300)
+    enabled: bool = True
+    issue_key: bool = True  # 创建时同时签发绑定该实例的 API 凭证（明文只返回一次）
+
+    @field_validator("master_account", "mt5_server", "name")
+    @classmethod
+    def _v_strip_cols(cls, v: str) -> str:
+        return (v or "").strip()
+
+    @field_validator("comment_regex")
+    @classmethod
+    def _v_cregex(cls, v: str) -> str:
+        return _check_regex(v, "comment_regex")
+
+    @field_validator("investor_login_regex")
+    @classmethod
+    def _v_iregex(cls, v: str) -> str:
+        return _check_regex(v, "investor_login_regex")
+
+    @field_validator("deal_types")
+    @classmethod
+    def _v_deal_types(cls, v: list[int]) -> list[int]:
+        for t in v:
+            if t < 0 or t > 32:
+                raise ValueError("deal_types 每项必须在 0~32 之间")
+        return list(dict.fromkeys(v))
+
+
+class ConnectionPatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    kind: Literal["mt5", "pamm_api"] | None = None
+    tenant_id: int | None = None
+    broker_id: int | None = None
+    master_account: str | None = Field(default=None, max_length=64)
+    mt5_server: str | None = Field(default=None, max_length=80)
+    fee_rate: Decimal | None = Field(default=None, gt=0, le=1)
+    comment_regex: str | None = Field(default=None, max_length=200)
+    investor_login_regex: str | None = Field(default=None, max_length=120)
+    deal_types: list[int] | None = Field(default=None, min_length=1, max_length=8)
+    hwm_flag: bool | None = None
+    note: str | None = Field(default=None, max_length=300)
+    enabled: bool | None = None
+
+    @field_validator("master_account", "mt5_server", "name")
+    @classmethod
+    def _v_strip_cols(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("comment_regex")
+    @classmethod
+    def _v_cregex(cls, v):
+        return _check_regex(v, "comment_regex") if isinstance(v, str) else v
+
+    @field_validator("investor_login_regex")
+    @classmethod
+    def _v_iregex(cls, v):
+        return _check_regex(v, "investor_login_regex") if isinstance(v, str) else v
+
+    @field_validator("deal_types")
+    @classmethod
+    def _v_deal_types(cls, v):
+        if v is None:
+            return v
+        for t in v:
+            if t < 0 or t > 32:
+                raise ValueError("deal_types 每项必须在 0~32 之间")
+        return list(dict.fromkeys(v))
