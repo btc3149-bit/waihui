@@ -9,13 +9,14 @@
 from decimal import Decimal
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_admin_db
 from ..deps import audit, get_current_user, require_super_admin
+from ..engine.signal_board import BOARDS, NEW_SIGNAL_DAYS, board_rules, compute_score, eligible
 from ..engine.signal_shares import generate_signal_shares, share_out
 from ..engine.signal_stats import recompute_signal_stats
 from ..models import Broker, SignalReview, SignalShare, SignalSource, User, utcnow
@@ -184,15 +185,34 @@ def _check_unique_binding(db: Session, broker_id: int | None, master_account: st
 # ============ 三端只读（已登录即可） ============
 
 
+SORT_KEYS = ("default", "score", "return", "drawdown", "new", "running_days", "followers")
+
+
 @router.get("/catalog/signals")
 def catalog_signals(
     broker_id: int | None = None,
     risk_level: str | None = None,
     status: str | None = None,
     q: str | None = None,
+    verification_level: str | None = None,
+    ea_declared: str | None = None,
+    min_running_days: int | None = Query(default=None, ge=0),
+    max_drawdown: Decimal | None = Query(default=None, ge=0),
+    sort: str = "default",
+    page: int = Query(default=1, ge=1),
+    size: int = Query(default=20, ge=1, le=100),
+    paged: bool = False,
     _user: User = Depends(get_current_user),
     db: Session = Depends(get_admin_db),
 ):
+    """信号源广场（分页/排序/筛选；默认行为向后兼容 = 返回完整列表）。
+
+    - `paged=true` → 返回 `{items, total, page, size}`；不传 `paged` 仍返回列表（前端旧版兼容）。
+    - `sort`：default（运营位 sort_order）| score（综合分，同榜单口径）| return | drawdown | new | running_days | followers
+    - 信号源是平台级小数据集（几十条），筛选走 SQL、排序/分页在内存完成（综合分需按 Python 算）。
+    """
+    if sort not in SORT_KEYS:
+        raise HTTPException(status_code=422, detail=f"sort 只能是 {'/'.join(SORT_KEYS)}")
     # 广场只列「已上架 + 可发现」：discoverable=false 为软隐藏（直链仍可用），不进广场/榜单
     stmt = select(SignalSource).where(SignalSource.status.in_(PUBLIC_STATUSES), SignalSource.discoverable.is_(True))
     if broker_id is not None:
@@ -201,6 +221,14 @@ def catalog_signals(
         stmt = stmt.where(SignalSource.risk_level == risk_level)
     if status in PUBLIC_STATUSES:
         stmt = stmt.where(SignalSource.status == status)
+    if verification_level in ("L0", "L1", "L2", "L3"):
+        stmt = stmt.where(SignalSource.verification_level == verification_level)
+    if ea_declared in ("ea", "manual", "mixed"):
+        stmt = stmt.where(SignalSource.ea_declared == ea_declared)
+    if min_running_days is not None:
+        stmt = stmt.where(SignalSource.stat_running_days.is_not(None), SignalSource.stat_running_days >= min_running_days)
+    if max_drawdown is not None:
+        stmt = stmt.where(SignalSource.stat_max_drawdown.is_not(None), SignalSource.stat_max_drawdown <= max_drawdown)
     if q and q.strip():
         kw = f"%{q.strip()[:40]}%"
         stmt = stmt.where(
@@ -212,9 +240,96 @@ def catalog_signals(
             )
         )
     stmt = stmt.order_by(SignalSource.sort_order, SignalSource.id)
-    rows = db.scalars(stmt).all()
+    rows = list(db.scalars(stmt).all())
+
+    if sort == "score":
+        rows.sort(key=lambda s: (-compute_score(s)["score"], -(s.stat_return_total or 0), s.id))
+    elif sort == "return":
+        rows.sort(key=lambda s: (s.stat_return_total is None, -(s.stat_return_total or 0), s.id))
+    elif sort == "drawdown":
+        rows.sort(key=lambda s: (s.stat_max_drawdown is None, s.stat_max_drawdown or 0, s.id))
+    elif sort == "new":
+        rows.sort(key=lambda s: (-(s.created_at.timestamp() if s.created_at else 0), s.id))
+    elif sort == "running_days":
+        rows.sort(key=lambda s: (s.stat_running_days is None, -(s.stat_running_days or 0), s.id))
+    elif sort == "followers":
+        rows.sort(key=lambda s: (s.stat_followers is None, -(s.stat_followers or 0), s.id))
+
+    total = len(rows)
+    if paged:
+        start = (page - 1) * size
+        rows = rows[start : start + size]
     bmap = _brokers_map(db, rows)
-    return [_signal_out(s, bmap.get(s.broker_id)) for s in rows]
+    items = [_signal_out(s, bmap.get(s.broker_id)) for s in rows]
+    if paged:
+        return {"items": items, "total": total, "page": page, "size": size}
+    return items
+
+
+# 榜单/规则路由必须在 `/catalog/signals/{signal_id}` 之前声明（否则 "leaderboard" 会被当成 id）
+
+
+@router.get("/catalog/signals/rules")
+def catalog_signal_rules(_user: User = Depends(get_current_user)):
+    """公开规则页数据（门槛 / 权重 / 验证等级 / 免责声明），不含内部词库。"""
+    return board_rules()
+
+
+@router.get("/catalog/signals/leaderboard")
+def catalog_signal_leaderboard(
+    board: str = "score",
+    limit: int = Query(default=20, ge=1, le=100),
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_admin_db),
+):
+    """信号源榜单 v1（硬门槛过滤 + 五因子综合分；只列已上架且可发现、通过门槛的信号源）。
+
+    - `board`：score（综合）| return（收益）| drawdown（回撤）| new（新秀 <180 天）| profit（为客户创造利润）
+    - 门槛不达标不进榜（`eligibility` 原因不在榜单返回；超管可在 `/platform/signals` 看全部）
+    """
+    if board not in BOARDS:
+        raise HTTPException(status_code=422, detail=f"board 只能是 {'/'.join(BOARDS)}")
+    rows = db.scalars(
+        select(SignalSource).where(SignalSource.status.in_(PUBLIC_STATUSES), SignalSource.discoverable.is_(True))
+    ).all()
+
+    scored: list[tuple[SignalSource, dict]] = []
+    for s in rows:
+        if eligible(s):
+            continue
+        if board == "new" and (s.stat_running_days or 0) >= NEW_SIGNAL_DAYS:
+            continue
+        scored.append((s, compute_score(s)))
+
+    profit_map: dict[int, Decimal] = {}
+    if board == "profit":
+        # 只取平台级聚合（Σ customer_profit / Σ share_amount）；不下发任何租户明细
+        for sh in db.scalars(select(SignalShare).where(SignalShare.signal_source_id.in_([s.id for s, _ in scored]))).all():
+            profit_map[sh.signal_source_id] = profit_map.get(sh.signal_source_id, Decimal("0")) + Decimal(str(sh.customer_profit or 0))
+
+    if board == "return":
+        scored.sort(key=lambda x: (-(x[0].stat_return_total or 0), x[0].id))
+    elif board == "drawdown":
+        scored.sort(key=lambda x: (x[0].stat_max_drawdown if x[0].stat_max_drawdown is not None else Decimal("999"), x[0].id))
+    elif board == "profit":
+        scored.sort(key=lambda x: (-profit_map.get(x[0].id, Decimal("0")), -x[1]["score"], x[0].id))
+    else:  # score / new
+        scored.sort(key=lambda x: (-x[1]["score"], -(x[0].stat_return_total or 0), x[0].id))
+
+    scored = scored[:limit]
+    bmap = _brokers_map(db, [s for s, _ in scored])
+    items = []
+    for idx, (s, sc) in enumerate(scored, start=1):
+        out = _signal_out(s, bmap.get(s.broker_id))
+        out["rank"] = idx
+        out["score"] = str(sc["score"])
+        out["abnormal"] = sc["abnormal"]
+        out["factors"] = {k: str(v) for k, v in sc["factors"].items()}
+        if board == "profit":
+            out["profit_total"] = str(profit_map.get(s.id, Decimal("0")))
+        items.append(out)
+    return {"board": board, "board_label": BOARDS[board], "rules_version": "v1", "count": len(items), "items": items}
+
 
 
 @router.get("/catalog/signals/{signal_id}")

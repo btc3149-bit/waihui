@@ -19,20 +19,40 @@
   通过后作者可 `POST /my/signals/{id}/status`（pause / resume / offline，offline 后不可自行恢复）。
   每次动作写 `signal_reviews` 快照（RLS 只允许租户会话追加 submit/pause/resume/offline 四种动作）
   + 审计 `member_signal.*`。
+- 作者只读明细（P1 第二批）：`GET /my/signals/{id}/reviews`（审核时间轴）、
+  `GET /my/signals/{id}/shares`（**脱敏汇总**：totals + periods，不含跨租户 details）。
+- 同租户团队长只读：`GET /tenant/signals`（`require_tenant_leader`，显式 tenant_id 过滤）。
+- 违禁词机审（`engine/signal_guard.py`）：create / patch / submit 三处，命中即 400。
 """
 import secrets
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..deps import assert_signal_owner, audit, get_db_with_tenant, require_tenant_member
-from ..models import Broker, BrokerConnection, SignalReview, SignalSource, User, utcnow
+from ..deps import assert_signal_owner, audit, get_db_with_tenant, require_tenant_leader, require_tenant_member
+from ..engine.signal_guard import find_banned_terms
+from ..models import Broker, BrokerConnection, SignalReview, SignalShare, SignalSource, User, utcnow
 from ..schemas import MemberSignalIn, MemberSignalPatch, MemberSignalStatusIn
 from .signals import _brokers_map, _signal_out, _snapshot
 
 router = APIRouter(tags=["member-signals"])
+
+ZERO = Decimal("0")
+GUARD_FIELDS = ("name", "summary", "description", "notice", "fee_note", "strategy_type")
+
+
+def _guard_terms(*texts: str | None) -> None:
+    """违禁词机审（§4.6）：命中即 400 并指出词，提示改写（人工审核仍是最终闸门）。"""
+    hits = find_banned_terms(*texts)
+    if hits:
+        raise HTTPException(
+            status_code=400,
+            detail=f"文案包含违禁词「{hits[0]}」（命中：{'、'.join(hits[:3])}），请改写后再提交",
+        )
+
 
 
 def _member_out(s: SignalSource, broker: Broker | None) -> dict:
@@ -49,6 +69,24 @@ def _member_out(s: SignalSource, broker: Broker | None) -> dict:
             "reject_reason": s.reject_reason or "",
             "version": s.version or 1,
             "platform_share_pct": str(s.platform_share_pct) if s.platform_share_pct is not None else "0",
+        }
+    )
+    return out
+
+
+def _leader_out(s: SignalSource, broker: Broker | None) -> dict:
+    """同租户团队长只读视角：公共投影 + 审核进度，**不含** platform_share_pct 等平台商务字段。"""
+    out = _signal_out(s, broker)
+    out.update(
+        {
+            "tenant_id": s.tenant_id,
+            "owner_user_id": s.owner_user_id,
+            "owner_kind": s.owner_kind or "platform",
+            "review_status": s.review_status or "none",
+            "submitted_at": s.submitted_at.isoformat() if s.submitted_at else None,
+            "reviewed_at": s.reviewed_at.isoformat() if s.reviewed_at else None,
+            "reject_reason": s.reject_reason or "",
+            "version": s.version or 1,
         }
     )
     return out
@@ -107,6 +145,7 @@ def create_my_signal(
 ):
     """创建信号草稿（归属/状态/编号由服务端定，作者只能填白名单字段）。"""
     data = body.model_dump()
+    _guard_terms(data["name"], data["summary"], data["description"], data["notice"], data["fee_note"], data["strategy_type"], *data["tags"])
     _validate_binding(db, user.tenant_id, data.get("broker_id"), data.get("master_account"))
     row = SignalSource(
         code=_gen_code(db, user.tenant_id),
@@ -174,6 +213,10 @@ def update_my_signal(
     if (row.review_status or "none") == "pending":
         raise HTTPException(status_code=409, detail="信号正在审核中，不可编辑")
     data = body.model_dump(exclude_unset=True)
+    _guard_terms(
+        *(data.get(f) for f in GUARD_FIELDS if isinstance(data.get(f), str)),
+        *(data.get("tags") or []),
+    )
     merged_broker = data.get("broker_id", row.broker_id)
     merged_master = data.get("master_account", row.master_account)
     _validate_binding(db, user.tenant_id, merged_broker, merged_master, exclude_id=signal_id)
@@ -219,6 +262,9 @@ def submit_my_signal(
         raise HTTPException(status_code=400, detail="提交审核前必须填写 PAMM 分享链接")
     if not (row.summary or "").strip():
         raise HTTPException(status_code=400, detail="提交审核前必须填写一句话简介")
+    _guard_terms(
+        row.name, row.summary, row.description, row.notice, row.fee_note, row.strategy_type, *(row.tags or [])
+    )
     _validate_binding(db, user.tenant_id, row.broker_id, row.master_account, exclude_id=row.id)
     row.review_status = "pending"
     row.submitted_at = utcnow()
@@ -288,3 +334,103 @@ def set_my_signal_status(
     db.refresh(row)
     broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
     return _member_out(row, broker)
+
+
+# ============ 会员作者：审核记录 / 脱敏分成汇总（P1 第二批） ============
+
+
+@router.get("/my/signals/{signal_id}/reviews")
+def my_signal_reviews(
+    signal_id: int,
+    user: User = Depends(require_tenant_member),
+    db: Session = Depends(get_db_with_tenant),
+):
+    """作者看自己信号的审核时间轴（signal_reviews 快照，RLS 只放行本租户行）。"""
+    row = assert_signal_owner(user, db.get(SignalSource, signal_id))
+    rows = db.scalars(
+        select(SignalReview).where(SignalReview.signal_source_id == row.id).order_by(SignalReview.id.desc())
+    ).all()
+    return [
+        {
+            "id": r.id,
+            "action": r.action,
+            "reason": r.reason or "",
+            "actor_user_id": r.actor_user_id,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]
+
+
+@router.get("/my/signals/{signal_id}/shares")
+def my_signal_shares(
+    signal_id: int,
+    user: User = Depends(require_tenant_member),
+    db: Session = Depends(get_db_with_tenant),
+):
+    """作者自己的信号分成**脱敏汇总**：只给汇总 + 周期列表。
+
+    绝不返回 `SignalShare.details`（含跨租户 tenant_id / tenant_code / 单租户客户利润）——
+    与 docs §4.7「作者不可见其他租户明细」对齐。
+    """
+    row = assert_signal_owner(user, db.get(SignalSource, signal_id))
+    shares = db.scalars(
+        select(SignalShare).where(SignalShare.signal_source_id == row.id).order_by(SignalShare.period.desc())
+    ).all()
+
+    def _sum(attr: str, status: str | None = None) -> Decimal:
+        total = ZERO
+        for sh in shares:
+            if status is not None and sh.status != status:
+                continue
+            total += Decimal(str(getattr(sh, attr) or 0))
+        return total
+
+    return {
+        "signal_source_id": row.id,
+        "signal_code": row.code,
+        "signal_name": row.name,
+        "platform_share_pct": str(row.platform_share_pct) if row.platform_share_pct is not None else "0",
+        "period_count": len(shares),
+        "totals": {
+            "customer_profit": str(_sum("customer_profit")),
+            "platform_fee": str(_sum("platform_fee")),
+            "share_amount": str(_sum("share_amount")),
+            "accrued_share": str(_sum("share_amount", "accrued")),
+            "settled_share": str(_sum("share_amount", "settled")),
+        },
+        "periods": [
+            {
+                "period": sh.period,
+                "share_pct": str(sh.share_pct),
+                "customer_profit": str(sh.customer_profit),
+                "platform_fee": str(sh.platform_fee),
+                "share_amount": str(sh.share_amount),
+                "status": sh.status,
+                "settled_at": sh.settled_at.isoformat() if sh.settled_at else None,
+            }
+            for sh in shares
+        ],
+    }
+
+
+# ============ 同租户团队长只读（不能改会员信号） ============
+
+
+@router.get("/tenant/signals")
+def tenant_member_signals(
+    user: User = Depends(require_tenant_leader),
+    db: Session = Depends(get_db_with_tenant),
+):
+    """本租户会员提交的信号申请与状态（只读，团队长看团队；不含平台分成比例）。
+
+    RLS 对 `signal_sources` 的 SELECT 是广场全量可读（`USING (true)`），
+    所以这里**显式**按 tenant_id 过滤，不能只靠 RLS。
+    """
+    rows = db.scalars(
+        select(SignalSource)
+        .where(SignalSource.tenant_id == user.tenant_id, SignalSource.owner_kind == "member")
+        .order_by(SignalSource.id.desc())
+    ).all()
+    bmap = _brokers_map(db, rows)
+    return [_leader_out(s, bmap.get(s.broker_id)) for s in rows]
