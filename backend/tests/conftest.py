@@ -19,6 +19,27 @@ if _env.exists():
             k, v = line.split("=", 1)
             os.environ.setdefault(k.strip(), v.strip())
 
+# ---------------------------------------------------------------------------
+# 护栏：测试只允许打 *_test 库，且应用引擎（forex_app）必须指向同一个测试库
+# ---------------------------------------------------------------------------
+# 背景（2027-01-01 事故）：backend/.env 里 DATABASE_URL=…/forex、DATABASE_APP_URL=…@…/forex。
+# 跑测试时只覆盖了 DATABASE_URL=…/forex_test，DATABASE_APP_URL 没覆盖 →
+# engine_admin 打测试库、engine（forex_app，受 RLS）仍打生产库 forex，
+# 测试的租户侧写入全部落进生产库（且 tenant_id=1 与生产演示租户撞号）。
+# 这里强制两件事：① DATABASE_URL 必须指向 *_test；② DATABASE_APP_URL 改写到同一个测试库。
+from sqlalchemy.engine import make_url  # noqa: E402
+
+_TEST_DB_URL = make_url(os.environ.get("DATABASE_URL", ""))
+if not (_TEST_DB_URL.database or "").endswith("_test"):
+    raise RuntimeError(
+        f"测试拒绝启动：DATABASE_URL 指向的库 {_TEST_DB_URL.database!r} 不是 *_test 测试库。"
+        "请显式设置 DATABASE_URL=postgresql+psycopg2://…/forex_test 后再跑 pytest。"
+    )
+if os.environ.get("DATABASE_APP_URL"):
+    os.environ["DATABASE_APP_URL"] = (
+        make_url(os.environ["DATABASE_APP_URL"]).set(database=_TEST_DB_URL.database).render_as_string(hide_password=False)
+    )
+
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.database import AdminSessionLocal, Base, engine_admin  # noqa: E402

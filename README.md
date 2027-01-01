@@ -65,8 +65,10 @@ ADMIN_USERNAME=admin ADMIN_PASSWORD='<强密码>' python -m app.seed
 #    前端已构建时，http://127.0.0.1:8000 直接打开登录页
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 
-# 5. 跑测试（需要上面的 PostgreSQL）
-python -m pytest -q
+# 5. 跑测试（需要上面的 PostgreSQL；必须显式指向 *_test 测试库）
+#    conftest 有护栏：DATABASE_URL 不是 *_test 直接拒绝启动，并把 DATABASE_APP_URL
+#    改写到同一个测试库（否则 forex_app 引擎会串到 .env 里的生产库 forex）。
+DATABASE_URL='postgresql+psycopg2://forex:<强密码>@127.0.0.1:55432/forex_test' python -m pytest -q
 ```
 
 前端开发（热更新）：另开一个终端

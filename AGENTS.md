@@ -16,7 +16,7 @@
 ## 开发约定
 
 - 后端：`backend/app`（FastAPI + SQLAlchemy 2 + PostgreSQL）。
-- 测试：`cd backend && python -m pytest -q`（需要本地 PostgreSQL，见 README）。
+- 测试：`cd backend && DATABASE_URL=postgresql+psycopg2://forex:<pw>@127.0.0.1:55432/forex_test python -m pytest -q`（需要本地 PostgreSQL，见 README；`tests/conftest.py` 拒绝非 `*_test` 库并把 `DATABASE_APP_URL` 改写到测试库）。
 - 测试租户/示例数据只在测试里建，不写生产库。
 - 一次只做一件事：先跑测试再汇报，禁止「未验证说成已验证」。
 
@@ -42,7 +42,7 @@
 - 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
 - 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
-- 测试：`cd backend && python -m pytest -q`（140 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 7 项）。
+- 测试：`cd backend && DATABASE_URL=.../forex_test python -m pytest -q`（140 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 7 项）。
 
 ## 四期约定（运营加固）
 
