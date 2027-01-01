@@ -11,8 +11,9 @@ strategy_type / tags` 做关键词检查（`find_banned_terms`），命中即 40
 「不承诺收益 / 不保证盈利」，收进去会把合规文案拦了）；也不做否定句语义判断 —— 词表只拦
 硬承诺类（保本/稳赚/保收益/无风险/赔付承诺/带单）。
 
-边界：关键词级初筛，**不能替代超管人工审核**（驳回修改 → 二次违规冻结提交 7 天 → 后续把词库
-挪到 `platform_settings` 可配置）。匹配前做归一化：转小写 + 去空白（防「保 本」这类插空格绕过）。
+边界：关键词级初筛，**不能替代超管人工审核**（驳回修改 → 二次违规冻结提交 7 天）。
+词库 = 本文件内置词表 + `platform_settings['signal_guard.extra_terms']` 追加词（运营可随时加词，
+不用发版；见 `engine/platform_settings.py`）。匹配前做归一化：转小写 + 去空白（防「保 本」插空格绕过）。
 """
 import re
 
@@ -65,9 +66,20 @@ def _norm(text: str) -> str:
     return _WS.sub("", (text or "")).lower()
 
 
-def find_banned_terms(*texts: str | None) -> list[str]:
-    """返回命中的违禁词（按词表顺序去重）；空列表 = 通过。"""
+def find_banned_terms(*texts: str | None, extra: list[str] | tuple[str, ...] | None = None) -> list[str]:
+    """返回命中的违禁词（按词表顺序去重）；空列表 = 通过。
+
+    `extra` 是平台参数追加词（`platform_settings['signal_guard.extra_terms']`），拼在内置词表后面。
+    """
     hay = "|".join(_norm(t) for t in texts if t)
     if not hay:
         return []
-    return [term for term in BANNED_TERMS if _norm(term) in hay]
+    terms = list(BANNED_TERMS) + [t for t in (extra or []) if t and t.strip()]
+    hits: list[str] = []
+    seen: set[str] = set()
+    for term in terms:
+        n = _norm(term)
+        if n and n not in seen and n in hay:
+            seen.add(n)
+            hits.append(term)
+    return hits

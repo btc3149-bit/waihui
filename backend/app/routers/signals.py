@@ -10,7 +10,7 @@ from decimal import Decimal
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,7 @@ from ..deps import audit, get_current_user, require_super_admin
 from ..engine.signal_board import BOARDS, NEW_SIGNAL_DAYS, board_rules, compute_score, eligible
 from ..engine.signal_shares import generate_signal_shares, share_out
 from ..engine.signal_stats import recompute_signal_stats
-from ..models import Broker, SignalReview, SignalShare, SignalSource, User, utcnow
+from ..models import Broker, SignalRating, SignalReview, SignalShare, SignalSource, User, utcnow
 from ..schemas import PlatformSettlementIn, SignalIn, SignalPatch, SignalReviewIn, SignalSharePatch
 
 router = APIRouter(tags=["signals"])
@@ -154,6 +154,18 @@ def _brokers_map(db: Session, items: list[SignalSource]) -> dict[int, Broker]:
     return {b.id: b for b in db.scalars(select(Broker).where(Broker.id.in_(ids))).all()}
 
 
+def _rating_map(db: Session, ids: list[int]) -> dict[int, dict]:
+    """评价汇总 `{signal_id: {"count": n, "avg": "4.50"}}`（跨租户聚合，不含任何身份）。"""
+    if not ids:
+        return {}
+    rows = db.execute(
+        select(SignalRating.signal_source_id, func.count(SignalRating.id), func.avg(SignalRating.score))
+        .where(SignalRating.signal_source_id.in_(ids))
+        .group_by(SignalRating.signal_source_id)
+    ).all()
+    return {sid: {"count": int(cnt), "avg": f"{float(avg or 0):.2f}"} for sid, cnt, avg in rows}
+
+
 def _validate_signal_state(db: Session, data: dict) -> None:
     """上架（非草稿）前的基本要求：必须绑定存在的券商 + 合法的 PAMM 分享链接。"""
     status = data.get("status", "draft")
@@ -260,7 +272,12 @@ def catalog_signals(
         start = (page - 1) * size
         rows = rows[start : start + size]
     bmap = _brokers_map(db, rows)
-    items = [_signal_out(s, bmap.get(s.broker_id)) for s in rows]
+    rmap = _rating_map(db, [s.id for s in rows])
+    items = []
+    for s in rows:
+        out = _signal_out(s, bmap.get(s.broker_id))
+        out["rating"] = rmap.get(s.id, {"count": 0, "avg": "0.00"})
+        items.append(out)
     if paged:
         return {"items": items, "total": total, "page": page, "size": size}
     return items
@@ -342,7 +359,9 @@ def catalog_signal_detail(
     if s is None or s.status not in PUBLIC_STATUSES:
         raise HTTPException(status_code=404, detail="信号源不存在或未上架")
     broker = db.get(Broker, s.broker_id) if s.broker_id is not None else None
-    return _signal_out(s, broker)
+    out = _signal_out(s, broker)
+    out["rating"] = _rating_map(db, [s.id]).get(s.id, {"count": 0, "avg": "0.00"})
+    return out
 
 
 # ============ 超管管理 ============

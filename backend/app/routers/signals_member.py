@@ -22,7 +22,12 @@
 - 作者只读明细（P1 第二批）：`GET /my/signals/{id}/reviews`（审核时间轴）、
   `GET /my/signals/{id}/shares`（**脱敏汇总**：totals + periods，不含跨租户 details）。
 - 同租户团队长只读：`GET /tenant/signals`（`require_tenant_leader`，显式 tenant_id 过滤）。
-- 违禁词机审（`engine/signal_guard.py`）：create / patch / submit 三处，命中即 400。
+- 违禁词机审（`engine/signal_guard.py`）：create / patch / submit 三处，命中即 400；
+  词库 = 内置词表 + `platform_settings['signal_guard.extra_terms']`（运营追加）。
+- P1 第三批：编辑草稿写 `signal_revisions`（旧值/新值 diff + 快照，`version` 递增）；
+  提交审核前必须实名（`member_verifications.status='verified'`，受
+  `platform_settings['member_signal.require_verification']` 控制）；
+  总开关 `platform_settings['member_signal.enabled']` 关掉时 create/patch/submit/status 一律 403。
 """
 import secrets
 from decimal import Decimal
@@ -33,8 +38,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..deps import assert_signal_owner, audit, get_db_with_tenant, require_tenant_leader, require_tenant_member
+from ..engine.platform_settings import extra_banned_terms, setting_bool
 from ..engine.signal_guard import find_banned_terms
-from ..models import Broker, BrokerConnection, SignalReview, SignalShare, SignalSource, User, utcnow
+from ..models import (
+    Broker,
+    BrokerConnection,
+    MemberVerification,
+    SignalReview,
+    SignalRevision,
+    SignalShare,
+    SignalSource,
+    User,
+    utcnow,
+)
 from ..schemas import MemberSignalIn, MemberSignalPatch, MemberSignalStatusIn
 from .signals import _brokers_map, _signal_out, _snapshot
 
@@ -44,9 +60,39 @@ ZERO = Decimal("0")
 GUARD_FIELDS = ("name", "summary", "description", "notice", "fee_note", "strategy_type")
 
 
-def _guard_terms(*texts: str | None) -> None:
+def _ensure_market_enabled(db: Session) -> None:
+    """合规熔断 G1：会员自助上架总开关（`platform_settings['member_signal.enabled']`，默认开）。"""
+    if not setting_bool(db, "member_signal.enabled"):
+        raise HTTPException(status_code=403, detail="会员自助上架功能暂未开放")
+
+
+def _require_verified(db: Session, user: User) -> None:
+    """提交审核前必须实名（§8 第 4 项）；开关 `member_signal.require_verification` 默认开。"""
+    if not setting_bool(db, "member_signal.require_verification"):
+        return
+    row = db.scalar(
+        select(MemberVerification).where(
+            MemberVerification.tenant_id == user.tenant_id, MemberVerification.user_id == user.id
+        )
+    )
+    if row is None or row.status != "verified":
+        raise HTTPException(status_code=400, detail="提交审核前需先完成实名认证（我的 → 实名认证）")
+
+
+def _jsonable(v):
+    """diff 落 JSON 用：Decimal → str，其余原样（非 JSON 类型退化为 str）。"""
+    if v is None or isinstance(v, (str, int, float, bool)):
+        return v
+    if isinstance(v, Decimal):
+        return str(v)
+    if isinstance(v, (list, dict)):
+        return v
+    return str(v)
+
+
+def _guard_terms(db: Session, *texts: str | None) -> None:
     """违禁词机审（§4.6）：命中即 400 并指出词，提示改写（人工审核仍是最终闸门）。"""
-    hits = find_banned_terms(*texts)
+    hits = find_banned_terms(*texts, extra=extra_banned_terms(db))
     if hits:
         raise HTTPException(
             status_code=400,
@@ -144,8 +190,9 @@ def create_my_signal(
     db: Session = Depends(get_db_with_tenant),
 ):
     """创建信号草稿（归属/状态/编号由服务端定，作者只能填白名单字段）。"""
+    _ensure_market_enabled(db)
     data = body.model_dump()
-    _guard_terms(data["name"], data["summary"], data["description"], data["notice"], data["fee_note"], data["strategy_type"], *data["tags"])
+    _guard_terms(db, data["name"], data["summary"], data["description"], data["notice"], data["fee_note"], data["strategy_type"], *data["tags"])
     _validate_binding(db, user.tenant_id, data.get("broker_id"), data.get("master_account"))
     row = SignalSource(
         code=_gen_code(db, user.tenant_id),
@@ -207,6 +254,7 @@ def update_my_signal(
     db: Session = Depends(get_db_with_tenant),
 ):
     """编辑草稿（只有 draft 可改；白名单字段；改绑定要重新过接入实例与唯一性校验）。"""
+    _ensure_market_enabled(db)
     row = assert_signal_owner(user, db.get(SignalSource, signal_id))
     if row.status != "draft":
         raise HTTPException(status_code=409, detail="只有草稿状态的信号可以编辑")
@@ -214,12 +262,14 @@ def update_my_signal(
         raise HTTPException(status_code=409, detail="信号正在审核中，不可编辑")
     data = body.model_dump(exclude_unset=True)
     _guard_terms(
+        db,
         *(data.get(f) for f in GUARD_FIELDS if isinstance(data.get(f), str)),
         *(data.get("tags") or []),
     )
     merged_broker = data.get("broker_id", row.broker_id)
     merged_master = data.get("master_account", row.master_account)
     _validate_binding(db, user.tenant_id, merged_broker, merged_master, exclude_id=signal_id)
+    old_vals = {k: getattr(row, k) for k in data}
     for k, v in data.items():
         setattr(row, k, v)
     try:
@@ -227,6 +277,26 @@ def update_my_signal(
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="该券商与 master 账户已被占用") from exc
+    # 修订留证（P1 第三批）：只记真正变了的字段（旧值/新值）+ 快照，append-only
+    diff: dict[str, dict] = {}
+    for k, old in old_vals.items():
+        new = getattr(row, k)
+        if _jsonable(old) != _jsonable(new):
+            diff[k] = {"old": _jsonable(old), "new": _jsonable(new)}
+    if diff:
+        row.version = (row.version or 1) + 1
+        db.add(
+            SignalRevision(
+                signal_source_id=row.id,
+                tenant_id=row.tenant_id,
+                version=row.version,
+                changed_by=user.id,
+                changed_fields=sorted(diff),
+                diff=diff,
+                snapshot=_snapshot(row),
+                reason="",
+            )
+        )
     changed = ",".join(sorted(data.keys())) or "-"
     audit(db, user.tenant_id, user.id, "member_signal.update", f"id={signal_id} code={row.code} fields={changed}")
     db.commit()
@@ -248,6 +318,7 @@ def submit_my_signal(
 
     被驳回（rejected）后可直接改草稿再提交；pending 期间不可编辑、不可重复提交。
     """
+    _ensure_market_enabled(db)
     row = assert_signal_owner(user, db.get(SignalSource, signal_id))
     if row.status != "draft":
         raise HTTPException(status_code=409, detail="只有草稿状态的信号可以提交审核")
@@ -263,8 +334,9 @@ def submit_my_signal(
     if not (row.summary or "").strip():
         raise HTTPException(status_code=400, detail="提交审核前必须填写一句话简介")
     _guard_terms(
-        row.name, row.summary, row.description, row.notice, row.fee_note, row.strategy_type, *(row.tags or [])
+        db, row.name, row.summary, row.description, row.notice, row.fee_note, row.strategy_type, *(row.tags or [])
     )
+    _require_verified(db, user)
     _validate_binding(db, user.tenant_id, row.broker_id, row.master_account, exclude_id=row.id)
     row.review_status = "pending"
     row.submitted_at = utcnow()
@@ -299,6 +371,7 @@ def set_my_signal_status(
     - offline 后作者不能自行恢复上架（resume → 409），需重新走审核；
     - offline 同时置 discoverable=false（不进广场，直链也不可见：status 不在公开状态里）。
     """
+    _ensure_market_enabled(db)
     row = assert_signal_owner(user, db.get(SignalSource, signal_id))
     if (row.review_status or "none") != "approved":
         raise HTTPException(status_code=409, detail="信号通过平台审核后才能操作上架状态")

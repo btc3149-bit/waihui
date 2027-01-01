@@ -336,3 +336,67 @@ CREATE POLICY signal_reviews_member_insert ON signal_reviews
     );
 REVOKE UPDATE, DELETE ON signal_reviews FROM forex_app;
 GRANT SELECT, INSERT ON signal_reviews TO forex_app;
+
+-- ============================================================
+-- 7. 信号源会员自助上架 P1 第三批：治理表（实名 / 修订 / 举报 / 评价 / 平台参数）（2027-01）
+-- ============================================================
+-- 口径：租户表一律「同租户可见 + 仅本租户会话可写」，且会员会话被数据库层限制在
+--       「提交态 / 追加态」—— 实名审核结论、举报处置、申报状态都能由 RLS 兜底挡住篡改。
+
+-- 7.1 会员实名认证：会员只能写 status='pending'；verified/rejected 只由超管（superuser）写
+ALTER TABLE member_verifications ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS member_verifications_isolation ON member_verifications;
+CREATE POLICY member_verifications_isolation ON member_verifications
+    FOR SELECT TO forex_app
+    USING (app_tenant_matches(tenant_id));
+DROP POLICY IF EXISTS member_verifications_member_insert ON member_verifications;
+CREATE POLICY member_verifications_member_insert ON member_verifications
+    FOR INSERT TO forex_app
+    WITH CHECK (app_tenant_matches(tenant_id) AND status = 'pending');
+DROP POLICY IF EXISTS member_verifications_member_update ON member_verifications;
+CREATE POLICY member_verifications_member_update ON member_verifications
+    FOR UPDATE TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id) AND status = 'pending');
+REVOKE DELETE ON member_verifications FROM forex_app;
+
+-- 7.2 修订记录（append-only 留证）：同租户 SELECT / INSERT，不授 UPDATE / DELETE
+ALTER TABLE signal_revisions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS signal_revisions_isolation ON signal_revisions;
+CREATE POLICY signal_revisions_isolation ON signal_revisions
+    FOR SELECT TO forex_app
+    USING (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+DROP POLICY IF EXISTS signal_revisions_member_insert ON signal_revisions;
+CREATE POLICY signal_revisions_member_insert ON signal_revisions
+    FOR INSERT TO forex_app
+    WITH CHECK (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+REVOKE UPDATE, DELETE ON signal_revisions FROM forex_app;
+
+-- 7.3 举报：会员只能建 status='open' 的新举报；处置（dismissed/actioned）只由超管写
+ALTER TABLE signal_reports ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS signal_reports_isolation ON signal_reports;
+CREATE POLICY signal_reports_isolation ON signal_reports
+    FOR SELECT TO forex_app
+    USING (app_tenant_matches(tenant_id));
+DROP POLICY IF EXISTS signal_reports_member_insert ON signal_reports;
+CREATE POLICY signal_reports_member_insert ON signal_reports
+    FOR INSERT TO forex_app
+    WITH CHECK (app_tenant_matches(tenant_id) AND status = 'open');
+REVOKE UPDATE, DELETE ON signal_reports FROM forex_app;
+
+-- 7.4 评价：同租户读写（不授 DELETE；每人每信号一条由唯一约束兜底）
+ALTER TABLE signal_ratings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS signal_ratings_isolation ON signal_ratings;
+CREATE POLICY signal_ratings_isolation ON signal_ratings
+    FOR ALL TO forex_app
+    USING (app_tenant_matches(tenant_id))
+    WITH CHECK (app_tenant_matches(tenant_id));
+REVOKE DELETE ON signal_ratings FROM forex_app;
+
+-- 7.5 平台参数：全租户只读（开关键/词库要给租户会话读），写入仅超管（superuser）
+ALTER TABLE platform_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS platform_settings_read_all ON platform_settings;
+CREATE POLICY platform_settings_read_all ON platform_settings
+    FOR SELECT TO forex_app
+    USING (true);
+REVOKE INSERT, UPDATE, DELETE ON platform_settings FROM forex_app;

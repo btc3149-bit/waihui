@@ -1,7 +1,7 @@
 """请求/响应模型。金额字段一律 Decimal（pydantic 从字符串解析，避免 float 误差）。"""
 import re
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -618,6 +618,62 @@ class SignalReviewIn(BaseModel):
 
     action: Literal["approve", "reject"]
     reason: str = Field(default="", max_length=500)
+
+
+# ============ 信号广场治理（P1 第三批）：实名 / 举报 / 评价 / 平台参数 ============
+class VerificationIn(BaseModel):
+    """会员提交实名认证（证件号只用于校验格式，接口永远只回掩码）。"""
+
+    real_name: str = Field(min_length=2, max_length=30)
+    id_no: str = Field(min_length=18, max_length=18)
+
+    @field_validator("real_name", "id_no")
+    @classmethod
+    def _v_strip(cls, v: str) -> str:
+        return (v or "").strip()
+
+    @field_validator("id_no")
+    @classmethod
+    def _v_id_no(cls, v: str) -> str:
+        # 18 位居民身份证格式（地区码 + 出生日 + 顺序码 + 校验位）；不联网核验真伪，真伪靠人工审核
+        if not re.match(r"^[1-9]\d{5}(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}[\dXx]$", v):
+            raise ValueError("身份证号格式不正确（应为 18 位）")
+        return v.upper()
+
+
+class VerificationReviewIn(BaseModel):
+    """超管审核实名：approve 通过 / reject 驳回（必须写原因）。"""
+
+    action: Literal["approve", "reject"]
+    reason: str = Field(default="", max_length=200)
+
+
+class SignalReportIn(BaseModel):
+    """成员举报信号（民法典 1197 通知-处置入口）。"""
+
+    kind: Literal["spam", "fraud", "misleading", "other"] = "other"
+    detail: str = Field(default="", max_length=1000)
+
+
+class SignalReportHandleIn(BaseModel):
+    """超管处置举报：dismiss 忽略 / warn 警告 / offline 下架（下架同时置信号 offline + 强制隐藏）。"""
+
+    action: Literal["dismiss", "warn", "offline"]
+    note: str = Field(default="", max_length=500)
+
+
+class SignalRatingIn(BaseModel):
+    """成员给信号评分（1~5 分 + 可选评语；同一人同一信号只有一条，重复提交=更新）。"""
+
+    score: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=500)
+
+
+class PlatformSettingIn(BaseModel):
+    """超管改平台参数（key 走路径参数，value 是 JSON 标量/列表）。"""
+
+    value: Any
+    note: str = Field(default="", max_length=200)
 
 
 # ============ 接入实例（步骤 5） ============

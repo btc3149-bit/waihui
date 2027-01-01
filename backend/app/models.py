@@ -489,6 +489,114 @@ class SignalReview(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class MemberVerification(Base):
+    """会员实名认证（P1，§8 第 4 项）：提交审核前必须 `status=verified`。
+
+    - 证件信息 Fernet 加密存（复用 `PAYOUT_ENC_KEY`，同 `tenant_exchange_configs.api_key_enc` 惯例），
+      接口只回掩码（`*_masked`），明文永不出接口。
+    - RLS（双保险）：租户会话只能 INSERT / UPDATE `status='pending'` 的行 → **会员无法自我认证**；
+      `verified / rejected` 只由超管（superuser）写。不授 DELETE。
+    """
+
+    __tablename__ = "member_verifications"
+    __table_args__ = (UniqueConstraint("tenant_id", "user_id", name="uq_member_verification_tenant_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    real_name_enc: Mapped[str] = mapped_column(String(512), default="")
+    id_no_enc: Mapped[str] = mapped_column(String(512), default="")
+    real_name_masked: Mapped[str] = mapped_column(String(32), default="")
+    id_no_masked: Mapped[str] = mapped_column(String(32), default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | verified | rejected
+    reject_reason: Mapped[str] = mapped_column(String(200), default="")
+    verified_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SignalRevision(Base):
+    """信号源修订记录（P1）：作者编辑草稿时留旧值/新值（diff）+ 快照，append-only。
+
+    租户表：RLS 只允许同租户 SELECT / INSERT；不授 UPDATE / DELETE（留证不可改）。
+    平台自营信号 `tenant_id IS NULL`（超管维护），租户侧不可见。
+    """
+
+    __tablename__ = "signal_revisions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    signal_source_id: Mapped[int] = mapped_column(ForeignKey("signal_sources.id"), nullable=False, index=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id"), nullable=True, index=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    changed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    changed_fields: Mapped[list] = mapped_column(JSON, default=list)
+    diff: Mapped[dict] = mapped_column(JSON, default=dict)
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    reason: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SignalReport(Base):
+    """信号源举报（P1，民法典 1197 通知-处置）：租户侧提交与查看本租户举报，
+    处置（忽略 / 警告 / 下架）由超管（superuser）完成并写审计。
+
+    RLS：SELECT 同租户；INSERT 限同租户且 `status='open'`（会员不能自建已处置记录）；
+    不授 UPDATE / DELETE（处置只走超管）。
+    """
+
+    __tablename__ = "signal_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    signal_source_id: Mapped[int] = mapped_column(ForeignKey("signal_sources.id"), nullable=False, index=True)
+    reporter_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), default="other")  # spam | fraud | misleading | other
+    detail: Mapped[str] = mapped_column(String(1000), default="")
+    status: Mapped[str] = mapped_column(String(16), default="open")  # open | dismissed | actioned
+    handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    action: Mapped[str] = mapped_column(String(24), default="")  # dismiss | warn | offline
+    note: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SignalRating(Base):
+    """信号源评价（P1）：只有「本租户有该 master 结算流水」的成员可评（服务层校验）；
+    每人每信号一条（可改）；对外只暴露汇总与匿名条目。
+
+    RLS：`FOR ALL` 同租户（租户会话只能读写本租户评价）；不授 DELETE。
+    """
+
+    __tablename__ = "signal_ratings"
+    __table_args__ = (UniqueConstraint("signal_source_id", "user_id", name="uq_signal_rating_signal_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    signal_source_id: Mapped[int] = mapped_column(ForeignKey("signal_sources.id"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    score: Mapped[int] = mapped_column(Integer, default=5)
+    comment: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PlatformSetting(Base):
+    """平台级参数（P1）：key/value JSON —— 会员上架开关、实名开关、机审追加词库等。
+
+    读：全租户只读（`USING (true)`）；写：仅超管（superuser，绕过 RLS）。
+    默认值在 `app/engine/platform_settings.py` 的 `DEFAULTS`，表里没有行就走默认。
+    """
+
+    __tablename__ = "platform_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[object | None] = mapped_column(JSON, nullable=True, default=None)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class SignalShare(Base):
     """信号源分成台账（步骤 4）：平台 20% 服务费中单列给信号源的分成，平台级台账，线下结算。
 

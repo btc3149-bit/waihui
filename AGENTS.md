@@ -25,7 +25,7 @@
 - `docs/` 方案文档（v1 历史、v2 拍板稿）
 - `backend/app/` 应用代码
 - `backend/migrations/` SQL 迁移（RLS）
-- `backend/tests/` 测试（158 项）
+- `backend/tests/` 测试（164 项）
 - `scripts/` 备份/恢复脚本（backup.sh / restore.sh / local-backup.ps1）；部署说明在 `docs/部署文档.md`；上线检查清单 `docs/上线检查清单.md`
 - `frontend/` 前端（Vue3 + Element Plus + Vite；三端按角色切换）
 - `connector/` MT5 只读 connector（Windows VPS 专用；解析器与推送客户端跨平台可测）
@@ -42,7 +42,7 @@
 - 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
 - 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
-- 测试：`cd backend && DATABASE_URL=.../forex_test python -m pytest -q`（158 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 7 项、会员自助上架 5 项、会员上架审核 7 项、信号广场 v1 6 项）。
+- 测试：`cd backend && DATABASE_URL=.../forex_test python -m pytest -q`（164 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 7 项、会员自助上架 5 项、会员上架审核 7 项、信号广场 v1 6 项、信号广场治理 6 项）。
 
 ## 四期约定（运营加固）
 
@@ -94,7 +94,7 @@
 - 接入实例（步骤 5）：`app/routers/connections.py` + `app/engine/connections.py`；`broker_connections` 租户隔离表（RLS `broker_connections_isolation`，唯一 `tenant_id+broker_id+master_account` 名为 `uq_conn_tenant_broker_master`）；超管接口 `GET/POST /platform/connections`、`PATCH/DELETE /platform/connections/{id}`、`POST /platform/connections/{id}/rotate-key`（审计 `connection.*`），创建可 `issue_key` 同时签发凭证（`fx_` 前缀，只存 sha256 + 前缀，明文只回一次），轮换/删除立即吊销旧凭证；`GET /platform/exchange-configs` 超管只读巡检租户交易所配置（只回掩码，不返回密钥）；connector 入口 `GET /connector/config`（`X-API-Key`，返回实例名/券商/master/`mt5_server`/费率/正则/deal_types/hwm_flag；未绑定 404、停用 403）；`whoami`/`config`/`check` 刷新 `broker_connections.last_seen_at` 与 `tenant_api_credentials.last_used_at`，非重复推送刷新 `last_push_at`/`last_push_period`；`001_rls.sql` 末尾 `ALTER TABLE tenant_api_credentials ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ`；connector `use_server_config = true` 时从 `/connector/config` 合并券商/master/费率/正则并回填 MT5 登录号与服务器。
 - 本机备份：`scripts/local-backup.ps1`（每日计划任务 `ForexBackup`；口令只在 `C:/Users/<user>/.capy/work/updusk_backup_pass.txt` 与用户环境变量 `BACKUP_PASSPHRASE`，不入库不打印；rclone remote `r2updusk` 存在时自动上传 R2）。
 
-## 信号源会员自助上架（2027-01 起步 · P0 完成，P1 数据模型/审核状态机/广场 v1 已落地）
+## 信号源会员自助上架（2027-01 起步 · P0 完成，P1 数据模型/审核状态机/广场 v1/治理表已落地）
 
 - 归属列：`signal_sources.tenant_id`（NULL = 平台自营，仅超管维护）、`owner_user_id`。
 - RLS 写策略：`signal_sources_tenant_write`（FOR ALL，`tenant_id IS NOT NULL AND app_tenant_matches(tenant_id)`）与 `signal_sources_read_all`（FOR SELECT USING(true)）**OR 叠加**：广场仍全表可见；租户会话只能写自己租户的行。`GRANT INSERT, UPDATE`，**故意不授 DELETE**（作者不得自删，只能下线/归档）。策略计数 25→**26 条**。
@@ -115,5 +115,11 @@
   - `GET /my/signals/{id}/reviews`（作者审核时间轴，倒序）与 `GET /my/signals/{id}/shares`（**脱敏汇总**：totals + periods，**不含 `details`/`tenant_id`/`tenant_code`**）；两者先 `assert_signal_owner`，越权 404。
   - `GET /tenant/signals`（`require_tenant_leader`，本租户 `owner_kind=member` 只读；RLS 对 signal_sources 的 SELECT 是全表 `USING(true)`，**所以必须显式 `tenant_id == user.tenant_id` 过滤**；输出不含 `platform_share_pct`）。
   - 违禁词机审 `engine/signal_guard.py`（`find_banned_terms`，归一化=转小写+去空白，防「保 本」绕过）：会员 create / patch / submit 三处拦截 → 400 指出词；**词表不收「承诺收益/保证盈利」这类可否定表述的词**（合规文案「不承诺收益」不能误杀）。
-- 待做（P1 余下）：`member_verifications` / `signal_ratings` / `signal_reports` / `signal_revisions` / `platform_settings` 表；词库挪到可配置；前端页面（广场分页/榜单 tab、我的信号、上架向导、审核队列、规则页）。
-- 测试：`backend/tests/test_rls_signal_write.py`（7 项，DB 层）+ `backend/tests/test_signal_member.py`（5 项）+ `backend/tests/test_signal_review.py`（7 项，状态机+留痕+RLS）+ `backend/tests/test_signal_square.py`（6 项，分页/榜单/规则/脱敏分成/团队长只读/违禁词）；后端合计 **158 项**。
+- 治理表（P1 第三批，5 张新表 → 全库 **32 表 / 30 RLS / 37 策略**）：
+  - `member_verifications`（实名，§8 第 4 项）：`real_name_enc`/`id_no_enc` Fernet 加密（复用 `PAYOUT_ENC_KEY`，接口只回 `*_masked`：`张*` / `1101**********1234`）；`GET/POST /my/verification`、`GET /platform/verifications`、`POST /platform/verifications/{id}/review`。**提交审核前必须 `status='verified'`**（否则 400，受 `member_signal.require_verification` 开关控制）。RLS 只让租户会话写 `status='pending'` → **会员无法自我认证**（verified/rejected 只由超管 superuser 写）。
+  - `signal_revisions`（append-only 留证）：草稿 patch 时写 `changed_fields` + `diff{old,new}` + 快照，`version` 递增；无变化不写。`GET /my/signals/{id}/revisions`、`GET /platform/signals/{id}/revisions`。RLS `REVOKE UPDATE, DELETE`。
+  - `signal_reports`（举报，民法典 1197）：`POST /catalog/signals/{id}/report`（同人同信号未处置只能一条 → 409；不能举报自己的信号 → 400）；超管 `GET /platform/signal-reports`、`POST /platform/signal-reports/{id}/handle`（`dismiss` / `warn` 打 `flags=举报警告` / `offline` 下架 + `signal_reviews` 留证）。RLS 会员只能建 `status='open'`、无 UPDATE → 处置只走超管。
+  - `signal_ratings`（评价）：`POST /catalog/signals/{id}/rating`（1~5 分）；**只有本租户有该 master 结算流水的成员可评**（`has_matched_flow` 用租户会话查 `settlements+settlement_items`，口径同 signal_stats）→ 否则 403；每人每信号一条（重复=更新）；公开 `GET /catalog/signals/{id}/ratings` 只回 `count/avg/匿名 items`（不含 user_id/tenant_id），广场列表/详情带 `rating`。
+  - `platform_settings`（key/value JSON，白名单见 `engine/platform_settings.py`）：`member_signal.enabled`（会员上架总开关 = 合规熔断 G1，关掉后会员写接口全 403）、`member_signal.require_verification`、`member_signal.max_share_pct`（默认 50）、`signal_guard.extra_terms`（机审追加词）；`GET /platform/settings`、`PUT /platform/settings/{key}`（超管，审计 `setting.update`）；RLS 全租户只读、`REVOKE INSERT/UPDATE/DELETE`。
+- 待做（P1 余下）：前端页面（广场分页/榜单 tab、我的信号、上架向导、审核队列、举报/评价入口、规则页）；`platform_share_pct` 超管设置时按 `member_signal.max_share_pct` 校验；`risk_disclosure_acks`（G3 风险揭示留痕）。
+- 测试：`backend/tests/test_rls_signal_write.py`（7 项，DB 层）+ `backend/tests/test_signal_member.py`（5 项）+ `backend/tests/test_signal_review.py`（7 项，状态机+留痕+RLS）+ `backend/tests/test_signal_square.py`（6 项，分页/榜单/规则/脱敏分成/团队长只读/违禁词）+ `backend/tests/test_signal_governance.py`（6 项，实名/修订/举报/评价/平台参数）；后端合计 **164 项**。

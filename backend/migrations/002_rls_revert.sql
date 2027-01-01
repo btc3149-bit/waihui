@@ -68,3 +68,28 @@ DROP POLICY IF EXISTS signal_reviews_isolation ON signal_reviews;
 DROP POLICY IF EXISTS signal_reviews_member_insert ON signal_reviews;
 ALTER TABLE signal_reviews DISABLE ROW LEVEL SECURITY;
 GRANT INSERT, UPDATE, DELETE ON signal_reviews TO forex_app;
+
+-- 信号源会员自助上架 P1 第三批回滚（2027-01）：治理表策略与权限
+DROP POLICY IF EXISTS member_verifications_isolation ON member_verifications;
+DROP POLICY IF EXISTS member_verifications_member_insert ON member_verifications;
+DROP POLICY IF EXISTS member_verifications_member_update ON member_verifications;
+ALTER TABLE member_verifications DISABLE ROW LEVEL SECURITY;
+GRANT DELETE ON member_verifications TO forex_app;
+
+DROP POLICY IF EXISTS signal_revisions_isolation ON signal_revisions;
+DROP POLICY IF EXISTS signal_revisions_member_insert ON signal_revisions;
+ALTER TABLE signal_revisions DISABLE ROW LEVEL SECURITY;
+GRANT UPDATE, DELETE ON signal_revisions TO forex_app;
+
+DROP POLICY IF EXISTS signal_reports_isolation ON signal_reports;
+DROP POLICY IF EXISTS signal_reports_member_insert ON signal_reports;
+ALTER TABLE signal_reports DISABLE ROW LEVEL SECURITY;
+GRANT UPDATE, DELETE ON signal_reports TO forex_app;
+
+DROP POLICY IF EXISTS signal_ratings_isolation ON signal_ratings;
+ALTER TABLE signal_ratings DISABLE ROW LEVEL SECURITY;
+GRANT DELETE ON signal_ratings TO forex_app;
+
+DROP POLICY IF EXISTS platform_settings_read_all ON platform_settings;
+ALTER TABLE platform_settings DISABLE ROW LEVEL SECURITY;
+GRANT INSERT, UPDATE, DELETE ON platform_settings TO forex_app;

@@ -36,7 +36,19 @@ def _setup(client, code="sq"):
     hm2 = login(client, f"{code}_m2", "member-pass1")
     tb = create_tenant(client, ha, f"{code}-b", f"{code}_bleader")
     hb = login(client, f"{code}_bleader", "leader-pass1")
+    _verify(client, ha, hm1)
+    _verify(client, ha, hm2)
     return ha, hl, hm1, hm2, hb, b, ta, tb
+
+
+def _verify(client, ha, headers, name="张三", id_no="110101199001011234"):
+    """实名认证（P1 第三批起：提交审核前必须 verified）。"""
+    r = client.post("/api/v1/my/verification", json={"real_name": name, "id_no": id_no}, headers=headers)
+    assert r.status_code == 200, r.text
+    r = client.post(
+        f"/api/v1/platform/verifications/{r.json()['id']}/review", json={"action": "approve"}, headers=ha
+    )
+    assert r.status_code == 200, r.text
 
 
 def _mk(client, ha, b, code, **extra):

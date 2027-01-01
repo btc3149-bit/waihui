@@ -21,9 +21,11 @@ from .routers import (
     payouts,
     platform,
     settlements,
+    signal_governance,
     signals,
     signals_member,
     tenants,
+    verification,
 )
 
 FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "dist"
@@ -160,6 +162,8 @@ def build_app() -> FastAPI:
         catalog.router,
         signals.router,
         signals_member.router,
+        signal_governance.router,
+        verification.router,
         connections.router,
         members.router,
         settlements.router,

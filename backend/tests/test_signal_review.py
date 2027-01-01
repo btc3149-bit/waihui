@@ -7,7 +7,7 @@
 
 覆盖：
 1. 提交 → 待审 → 通过 → 广场可见；pending 期间不可编辑、不可重复提交；
-2. 提交前置校验（券商+master / PAMM 链接 / 一句话简介 / 本租户接入实例）；
+2. 提交前置校验（券商+master / PAMM 链接 / 一句话简介 / 本租户接入实例 / **实名认证**）；
 3. 驳回必须写原因；被驳回后作者可改草稿并重新提交；驳回文案作者可见；
 4. 状态机：未过审不能 pause/resume/offline；过审后 pause→paused（仍在广场）、resume→running、
    offline→下线（广场不可见、直链 404）、offline 后 resume→409；超管 restore / 强制 offline；
@@ -57,6 +57,8 @@ def _setup(client, code="revsig"):
     hm2 = login(client, f"{code}_m2", "member-pass1")
     r = client.post("/api/v1/platform/connections", json=_connection_body(ta["id"], b["id"]), headers=ha)
     assert r.status_code == 200, r.text
+    _verify(client, ha, hm1)
+    _verify(client, ha, hm2)
     return ha, hl, hm1, hm2, hb, b, ta, tb
 
 
@@ -72,6 +74,16 @@ def _draft(client, headers, b, name="会员信号一号", master="M-777", **extr
     r = client.post("/api/v1/my/signals", json=body, headers=headers)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def _verify(client, ha, headers, name="张三", id_no="110101199001011234"):
+    """实名认证（P1 第三批起：提交审核前必须 verified）。"""
+    r = client.post("/api/v1/my/verification", json={"real_name": name, "id_no": id_no}, headers=headers)
+    assert r.status_code == 200, r.text
+    r = client.post(
+        f"/api/v1/platform/verifications/{r.json()['id']}/review", json={"action": "approve"}, headers=ha
+    )
+    assert r.status_code == 200, r.text
 
 
 def _reviews(signal_id):
