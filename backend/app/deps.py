@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .database import SessionLocal, get_admin_db, get_db, rls_enabled, set_tenant_context
-from .models import AuditLog, MemberNode, Tenant, User
+from .models import AuditLog, MemberNode, SignalSource, Tenant, User
 from .security import decode_access_token
 
 
@@ -84,6 +84,21 @@ def get_tenant_node(db: Session, tenant_id: int, node_id: int) -> MemberNode:
     if node is None or node.tenant_id != tenant_id:
         raise HTTPException(status_code=404, detail="成员不存在")
     return node
+
+
+def assert_signal_owner(user: User, sig: SignalSource | None) -> SignalSource:
+    """会员自助上架的服务层归属校验（第二道闸，第一道是 RLS 写策略）。
+
+    归属 = 同一租户 **且** 同一作者用户：
+      - sig 不存在 → 404
+      - 平台自营（tenant_id IS NULL，无 owner）→ 404
+      - 别的租户的信号 → 404
+      - 同租户但别人的信号（例如团队长的信号）→ 404
+    越权一律 404（不区分「不存在」和「无权」，不泄露目标是否存在）。
+    """
+    if sig is None or sig.tenant_id is None or sig.tenant_id != user.tenant_id or sig.owner_user_id != user.id:
+        raise HTTPException(status_code=404, detail="信号源不存在")
+    return sig
 
 
 def audit(db: Session, tenant_id: int | None, actor_user_id: int | None, action: str, detail: str = "") -> None:

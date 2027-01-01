@@ -3,7 +3,7 @@ import re
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 PERIOD_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -520,6 +520,86 @@ class SignalSharePatch(BaseModel):
 
     status: Literal["accrued", "settled"]
     note: str | None = Field(default=None, max_length=200)
+
+
+# ============ 信号源会员自助上架（P1，走 RLS 租户会话） ============
+class _MemberSignalBase(BaseModel):
+    """会员可写的信号字段白名单基类：`extra="forbid"` —— 传白名单外字段（code/status/
+    tenant_id/owner_user_id/platform_share_pct/stat_* 等）直接 422，而不是静默忽略。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("pamm_url", "logo_url", check_fields=False)
+    @classmethod
+    def _v_url(cls, v):
+        return _check_url(v.strip()) if isinstance(v, str) else v
+
+    @field_validator("start_date", check_fields=False)
+    @classmethod
+    def _v_start_date(cls, v):
+        if v is None:
+            return v
+        v = v.strip()
+        if v and not re.match(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$", v):
+            raise ValueError("运行起始日格式必须为 YYYY-MM-DD")
+        return v
+
+    @field_validator("symbols", check_fields=False)
+    @classmethod
+    def _v_symbols(cls, v):
+        return _clean_str_list(v, max_items=20) if v is not None else v
+
+    @field_validator("tags", check_fields=False)
+    @classmethod
+    def _v_tags(cls, v):
+        return _clean_str_list(v, max_items=10, max_len=20) if v is not None else v
+
+    @field_validator("master_account", "strategy_type", check_fields=False)
+    @classmethod
+    def _v_strip(cls, v):
+        return (v or "").strip() if isinstance(v, str) else v
+
+
+class MemberSignalIn(_MemberSignalBase):
+    """会员创建信号草稿（`code`/`status`/归属/分成比例/业绩字段均由系统控制，不可传）。"""
+
+    name: str = Field(min_length=1, max_length=80)
+    broker_id: int | None = None
+    master_account: str = Field(default="", max_length=64)
+    pamm_url: str = Field(default="", max_length=500)
+    logo_url: str = Field(default="", max_length=500)
+    strategy_type: str = Field(default="", max_length=40)
+    symbols: list[str] = Field(default_factory=list, max_length=20)
+    risk_level: Literal["low", "medium", "high"] = "medium"
+    start_date: str = Field(default="", max_length=10)
+    min_follow_amount: Decimal = Field(default=Decimal("0"), ge=0, le=Decimal("1000000000"))
+    fee_note: str = Field(default="", max_length=300)
+    summary: str = Field(default="", max_length=300)
+    description: str = Field(default="", max_length=4000)
+    notice: str = Field(default="", max_length=4000)
+    tags: list[str] = Field(default_factory=list, max_length=10)
+    base_capital: Decimal = Field(default=Decimal("10000"), ge=1, le=Decimal("1000000000000"))
+
+
+class MemberSignalPatch(_MemberSignalBase):
+    """会员编辑草稿信号（只允许白名单字段；只有草稿状态可改）。"""
+
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    broker_id: int | None = None
+    master_account: str | None = Field(default=None, max_length=64)
+    pamm_url: str | None = Field(default=None, max_length=500)
+    logo_url: str | None = Field(default=None, max_length=500)
+    strategy_type: str | None = Field(default=None, max_length=40)
+    symbols: list[str] | None = Field(default=None, max_length=20)
+    risk_level: Literal["low", "medium", "high"] | None = None
+    start_date: str | None = Field(default=None, max_length=10)
+    min_follow_amount: Decimal | None = Field(default=None, ge=0, le=Decimal("1000000000"))
+    fee_note: str | None = Field(default=None, max_length=300)
+    summary: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=4000)
+    notice: str | None = Field(default=None, max_length=4000)
+    tags: list[str] | None = Field(default=None, max_length=10)
+    base_capital: Decimal | None = Field(default=None, ge=1, le=Decimal("1000000000000"))
 
 
 # ============ 接入实例（步骤 5） ============
