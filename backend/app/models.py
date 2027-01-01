@@ -412,6 +412,23 @@ class SignalSource(Base):
     # 归属（2027-01 会员自助上架）：NULL = 平台自营（仅超管维护，RLS 只读）；非 NULL = 租户/会员所有，可由该租户会话写入
     tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id"), nullable=True, index=True)
     owner_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    # 归属种类（2027-01 P1）：platform = 平台自营；member = 会员作者（不要污染 provider 字段）
+    owner_kind: Mapped[str] = mapped_column(String(16), default="platform")  # platform | member
+    # 审核状态机（P1）：none（会员草稿未提交）| pending（待审核）| approved（已通过）| rejected（要求修改/驳回）
+    review_status: Mapped[str] = mapped_column(String(16), default="approved")
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reject_reason: Mapped[str] = mapped_column(String(500), default="")
+    # 验证等级 L0~L3（P2 自动判定；P1 先落列，存量平台默认 L2、会员默认 L0）
+    verification_level: Mapped[str] = mapped_column(String(4), default="L2")
+    # 软隐藏：false = 不进广场/榜单，但仍可直链访问（审核通过后不达标/停更观察用）
+    discoverable: Mapped[bool] = mapped_column(Boolean, default=True)
+    ea_declared: Mapped[str] = mapped_column(String(16), default="")  # ea | manual | mixed | ''
+    # 修订号（每次提交/审核动作 +1，同时写 signal_reviews 快照）
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    stale_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    flags: Mapped[list] = mapped_column(JSON, default=list)
     code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | raising | running | paused | offline
@@ -450,6 +467,26 @@ class SignalSource(Base):
     equity_curve: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SignalReview(Base):
+    """信号源上架审核记录（P1）：每次 submit / approve / reject / pause / resume / offline / restore 一行。
+
+    - 平台级留证表：超管（superuser）写；`tenant_id` 冗余自信号源（平台自营为 NULL）。
+    - RLS：forex_app 只 SELECT 且仅限本租户行（`tenant_id IS NOT NULL AND app_tenant_matches(tenant_id)`），
+      平台自营审核记录（tenant_id NULL）租户侧不可见；不授予 INSERT/UPDATE/DELETE。
+    """
+
+    __tablename__ = "signal_reviews"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    signal_source_id: Mapped[int] = mapped_column(ForeignKey("signal_sources.id"), nullable=False, index=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id"), nullable=True, index=True)
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    reason: Mapped[str] = mapped_column(String(500), default="")
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class SignalShare(Base):

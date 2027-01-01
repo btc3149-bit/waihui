@@ -297,3 +297,42 @@ CREATE POLICY signal_sources_tenant_write ON signal_sources
 
 -- 放开 INSERT/UPDATE；**故意不授 DELETE**：作者不得自删（只能下线/归档），由数据库权限兜底
 GRANT INSERT, UPDATE ON signal_sources TO forex_app;
+
+-- ============================================================
+-- 6. 信号源会员自助上架 P1：审核/展示列 + 审核记录表（2027-01）
+-- ============================================================
+-- 旧库增量列（create_all 不会给已存在的表加列；ADD COLUMN IF NOT EXISTS 幂等）
+-- 默认值对齐存量平台自营信号：owner_kind=platform / review_status=approved / verification_level=L2 / discoverable=true
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS owner_kind VARCHAR(16) NOT NULL DEFAULT 'platform';
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS review_status VARCHAR(16) NOT NULL DEFAULT 'approved';
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ;
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ;
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS reviewed_by INT;
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS reject_reason VARCHAR(500) NOT NULL DEFAULT '';
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS verification_level VARCHAR(4) NOT NULL DEFAULT 'L2';
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS discoverable BOOL NOT NULL DEFAULT true;
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS ea_declared VARCHAR(16) NOT NULL DEFAULT '';
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS version INT NOT NULL DEFAULT 1;
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS stale_at TIMESTAMPTZ;
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS flags JSON NOT NULL DEFAULT '[]';
+
+-- 审核记录表：
+--   * 租户侧只读且仅限本租户行（平台自营 tenant_id IS NULL 的审核记录租户侧不可见）；
+--   * 会员侧动作（submit/pause/resume/offline）由租户会话在同一个事务里追加，只授 INSERT 且
+--     WITH CHECK 限定 action 只能是这四种 —— 作者会话无法伪造 approve/reject/restore 记录；
+--   * 不授 UPDATE/DELETE（append-only，超管审核动作走 superuser）。
+ALTER TABLE signal_reviews ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS signal_reviews_isolation ON signal_reviews;
+CREATE POLICY signal_reviews_isolation ON signal_reviews
+    FOR SELECT TO forex_app
+    USING (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+DROP POLICY IF EXISTS signal_reviews_member_insert ON signal_reviews;
+CREATE POLICY signal_reviews_member_insert ON signal_reviews
+    FOR INSERT TO forex_app
+    WITH CHECK (
+        tenant_id IS NOT NULL
+        AND app_tenant_matches(tenant_id)
+        AND action IN ('submit', 'pause', 'resume', 'offline')
+    );
+REVOKE UPDATE, DELETE ON signal_reviews FROM forex_app;
+GRANT SELECT, INSERT ON signal_reviews TO forex_app;

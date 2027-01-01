@@ -18,8 +18,8 @@ from ..database import get_admin_db
 from ..deps import audit, get_current_user, require_super_admin
 from ..engine.signal_shares import generate_signal_shares, share_out
 from ..engine.signal_stats import recompute_signal_stats
-from ..models import Broker, SignalShare, SignalSource, User, utcnow
-from ..schemas import PlatformSettlementIn, SignalIn, SignalPatch, SignalSharePatch
+from ..models import Broker, SignalReview, SignalShare, SignalSource, User, utcnow
+from ..schemas import PlatformSettlementIn, SignalIn, SignalPatch, SignalReviewIn, SignalSharePatch
 
 router = APIRouter(tags=["signals"])
 
@@ -82,8 +82,11 @@ def _signal_out(s: SignalSource, broker: Broker | None) -> dict:
         "tags": s.tags or [],
         "sort_order": s.sort_order,
         "base_capital": _dec_str(s.base_capital) if s.base_capital is not None else "10000",
-        "platform_share_pct": _dec_str(s.platform_share_pct) if s.platform_share_pct is not None else "0",
         "stats_source": s.stats_source or "none",
+        "verification_level": s.verification_level or "L2",
+        "ea_declared": s.ea_declared or "",
+        "discoverable": bool(s.discoverable),
+        "flags": s.flags or [],
         "stats_updated_at": s.stats_updated_at.isoformat() if s.stats_updated_at else None,
         "stats": {
             "return_total": _dec_str(s.stat_return_total),
@@ -101,6 +104,45 @@ def _signal_out(s: SignalSource, broker: Broker | None) -> dict:
         "equity_curve": s.equity_curve or [],
         "created_at": s.created_at.isoformat() if s.created_at else None,
         "updated_at": s.updated_at.isoformat() if s.updated_at else None,
+    }
+
+
+def _admin_out(s: SignalSource, broker: Broker | None) -> dict:
+    """超管视角输出：公共投影 + 归属/审核/分成字段（这些字段不对成员暴露）。"""
+    out = _signal_out(s, broker)
+    out.update(
+        {
+            "tenant_id": s.tenant_id,
+            "owner_user_id": s.owner_user_id,
+            "owner_kind": s.owner_kind or "platform",
+            "review_status": s.review_status or "approved",
+            "submitted_at": s.submitted_at.isoformat() if s.submitted_at else None,
+            "reviewed_at": s.reviewed_at.isoformat() if s.reviewed_at else None,
+            "reviewed_by": s.reviewed_by,
+            "reject_reason": s.reject_reason or "",
+            "version": s.version or 1,
+            "stale_at": s.stale_at.isoformat() if s.stale_at else None,
+            "platform_share_pct": _dec_str(s.platform_share_pct) if s.platform_share_pct is not None else "0",
+        }
+    )
+    return out
+
+
+def _snapshot(s: SignalSource) -> dict:
+    """审核留证快照（signal_reviews.snapshot）：关键字段当时的取值。"""
+    return {
+        "code": s.code,
+        "name": s.name,
+        "status": s.status,
+        "review_status": s.review_status,
+        "tenant_id": s.tenant_id,
+        "owner_user_id": s.owner_user_id,
+        "broker_id": s.broker_id,
+        "master_account": s.master_account,
+        "pamm_url": s.pamm_url,
+        "risk_level": s.risk_level,
+        "summary": s.summary,
+        "version": s.version,
     }
 
 
@@ -151,7 +193,8 @@ def catalog_signals(
     _user: User = Depends(get_current_user),
     db: Session = Depends(get_admin_db),
 ):
-    stmt = select(SignalSource).where(SignalSource.status.in_(PUBLIC_STATUSES))
+    # 广场只列「已上架 + 可发现」：discoverable=false 为软隐藏（直链仍可用），不进广场/榜单
+    stmt = select(SignalSource).where(SignalSource.status.in_(PUBLIC_STATUSES), SignalSource.discoverable.is_(True))
     if broker_id is not None:
         stmt = stmt.where(SignalSource.broker_id == broker_id)
     if risk_level in ("low", "medium", "high"):
@@ -194,7 +237,7 @@ def catalog_signal_detail(
 def platform_signals(_admin: User = Depends(require_super_admin), db: Session = Depends(get_admin_db)):
     rows = db.scalars(select(SignalSource).order_by(SignalSource.sort_order, SignalSource.id)).all()
     bmap = _brokers_map(db, rows)
-    return [_signal_out(s, bmap.get(s.broker_id)) for s in rows]
+    return [_admin_out(s, bmap.get(s.broker_id)) for s in rows]
 
 
 @router.post("/platform/signals")
@@ -218,7 +261,7 @@ def create_signal(body: SignalIn, admin: User = Depends(require_super_admin), db
     db.commit()
     db.refresh(row)
     broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
-    return _signal_out(row, broker)
+    return _admin_out(row, broker)
 
 
 @router.patch("/platform/signals/{signal_id}")
@@ -262,7 +305,7 @@ def update_signal(
     db.commit()
     db.refresh(row)
     broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
-    return _signal_out(row, broker)
+    return _admin_out(row, broker)
 
 
 @router.delete("/platform/signals/{signal_id}")
@@ -278,6 +321,133 @@ def delete_signal(signal_id: int, admin: User = Depends(require_super_admin), db
     audit(db, None, admin.id, "signal.delete", f"id={signal_id} code={code} name={name}")
     db.commit()
     return {"deleted": signal_id}
+
+
+# ============ 会员上架审核（P1 状态机：submit → pending → approve/reject → pause/resume/offline） ============
+
+
+@router.get("/platform/signal-applications")
+def list_signal_applications(
+    review_status: str = "pending",
+    _admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    """会员上架审核队列（默认待审核；可按 none/pending/approved/rejected 过滤；all 看全部会员信号）。"""
+    stmt = select(SignalSource).where(SignalSource.owner_kind == "member")
+    if review_status != "all":
+        if review_status not in ("none", "pending", "approved", "rejected"):
+            raise HTTPException(status_code=422, detail="review_status 只能是 none/pending/approved/rejected/all")
+        stmt = stmt.where(SignalSource.review_status == review_status)
+    stmt = stmt.order_by(SignalSource.submitted_at.desc().nullslast(), SignalSource.id.desc())
+    rows = db.scalars(stmt).all()
+    bmap = _brokers_map(db, rows)
+    return [_admin_out(s, bmap.get(s.broker_id)) for s in rows]
+
+
+@router.post("/platform/signals/{signal_id}/review")
+def review_signal(
+    signal_id: int,
+    body: SignalReviewIn,
+    admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    """超管审核：approve（通过并上架 running）/ reject（要求修改，必须写原因）。
+
+    只有 review_status=pending 才能审；每次动作写 signal_reviews 快照 + 审计 signal.review.*。
+    """
+    row = db.get(SignalSource, signal_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="信号源不存在")
+    if (row.review_status or "none") != "pending":
+        raise HTTPException(status_code=409, detail="该信号当前不在待审核状态")
+    reason = (body.reason or "").strip()
+    now = utcnow()
+    if body.action == "approve":
+        _validate_signal_state(db, {"status": "running", "broker_id": row.broker_id, "pamm_url": row.pamm_url})
+        _check_unique_binding(db, row.broker_id, row.master_account, exclude_id=row.id)
+        row.review_status = "approved"
+        row.reject_reason = ""
+        if row.status == "draft":
+            row.status = "running"
+        row.discoverable = True
+        review_action, audit_action = "approve", "signal.review.approve"
+    else:
+        if not reason:
+            raise HTTPException(status_code=400, detail="要求修改/驳回必须填写原因")
+        row.review_status = "rejected"
+        row.reject_reason = reason[:500]
+        review_action, audit_action = "reject", "signal.review.reject"
+    row.reviewed_at = now
+    row.reviewed_by = admin.id
+    row.version = (row.version or 1) + 1
+    db.add(
+        SignalReview(
+            signal_source_id=row.id,
+            tenant_id=row.tenant_id,
+            action=review_action,
+            actor_user_id=admin.id,
+            reason=reason[:500],
+            snapshot=_snapshot(row),
+        )
+    )
+    audit(db, row.tenant_id, admin.id, audit_action, f"id={row.id} code={row.code} reason={reason[:80]}")
+    db.commit()
+    db.refresh(row)
+    broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
+    return _admin_out(row, broker)
+
+
+@router.post("/platform/signals/{signal_id}/offline")
+def force_offline_signal(signal_id: int, admin: User = Depends(require_super_admin), db: Session = Depends(get_admin_db)):
+    """超管强制下架（不进广场；作者不能自行恢复，只能重新提交审核）。"""
+    row = db.get(SignalSource, signal_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="信号源不存在")
+    row.status = "offline"
+    row.discoverable = False
+    row.version = (row.version or 1) + 1
+    db.add(
+        SignalReview(
+            signal_source_id=row.id,
+            tenant_id=row.tenant_id,
+            action="offline",
+            actor_user_id=admin.id,
+            reason="超管强制下架",
+            snapshot=_snapshot(row),
+        )
+    )
+    audit(db, row.tenant_id, admin.id, "signal.review.offline", f"id={row.id} code={row.code}")
+    db.commit()
+    db.refresh(row)
+    broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
+    return _admin_out(row, broker)
+
+
+@router.post("/platform/signals/{signal_id}/restore")
+def restore_signal(signal_id: int, admin: User = Depends(require_super_admin), db: Session = Depends(get_admin_db)):
+    """超管恢复上架（下架/暂停 → 运行中，并恢复广场可见）。"""
+    row = db.get(SignalSource, signal_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="信号源不存在")
+    _validate_signal_state(db, {"status": "running", "broker_id": row.broker_id, "pamm_url": row.pamm_url})
+    row.status = "running"
+    row.discoverable = True
+    row.version = (row.version or 1) + 1
+    db.add(
+        SignalReview(
+            signal_source_id=row.id,
+            tenant_id=row.tenant_id,
+            action="restore",
+            actor_user_id=admin.id,
+            reason="超管恢复上架",
+            snapshot=_snapshot(row),
+        )
+    )
+    audit(db, row.tenant_id, admin.id, "signal.review.restore", f"id={row.id} code={row.code}")
+    db.commit()
+    db.refresh(row)
+    broker = db.get(Broker, row.broker_id) if row.broker_id is not None else None
+    return _admin_out(row, broker)
 
 
 # ============ 业绩重算（步骤 3） ============

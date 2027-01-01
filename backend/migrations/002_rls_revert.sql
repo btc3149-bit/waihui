@@ -62,3 +62,9 @@ DROP FUNCTION IF EXISTS app_tenant_matches(INT);
 -- 信号源会员自助上架写策略回滚（2027-01）
 DROP POLICY IF EXISTS signal_sources_tenant_write ON signal_sources;
 REVOKE INSERT, UPDATE ON signal_sources FROM forex_app;
+
+-- 信号源会员自助上架 P1 回滚（2027-01）：审核记录表策略与权限
+DROP POLICY IF EXISTS signal_reviews_isolation ON signal_reviews;
+DROP POLICY IF EXISTS signal_reviews_member_insert ON signal_reviews;
+ALTER TABLE signal_reviews DISABLE ROW LEVEL SECURITY;
+GRANT INSERT, UPDATE, DELETE ON signal_reviews TO forex_app;

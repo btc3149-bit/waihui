@@ -468,6 +468,11 @@ class SignalPatch(BaseModel):
     sort_order: int | None = Field(default=None, ge=-100000, le=100000)
     base_capital: Decimal | None = Field(default=None, ge=1, le=Decimal("1000000000000"))
     platform_share_pct: Decimal | None = Field(default=None, ge=0, le=100)
+    # 运营/审核字段（仅超管可改：软隐藏、验证等级、EA 声明、自动标签）
+    discoverable: bool | None = None
+    verification_level: Literal["L0", "L1", "L2", "L3"] | None = None
+    ea_declared: Literal["", "ea", "manual", "mixed"] | None = None
+    flags: list[str] | None = Field(default=None, max_length=20)
     stat_return_total: Decimal | None = Field(default=None, ge=-100, le=100000)
     stat_return_1m: Decimal | None = Field(default=None, ge=-100, le=100000)
     stat_return_3m: Decimal | None = Field(default=None, ge=-100, le=100000)
@@ -600,6 +605,19 @@ class MemberSignalPatch(_MemberSignalBase):
     notice: str | None = Field(default=None, max_length=4000)
     tags: list[str] | None = Field(default=None, max_length=10)
     base_capital: Decimal | None = Field(default=None, ge=1, le=Decimal("1000000000000"))
+
+
+class MemberSignalStatusIn(BaseModel):
+    """会员作者对「审核通过」的信号做自助状态动作：pause（暂停）/ resume（恢复）/ offline（下架）。"""
+
+    action: Literal["pause", "resume", "offline"]
+
+
+class SignalReviewIn(BaseModel):
+    """超管审核动作：approve（通过并上架）/ reject（要求修改，必须写原因）。"""
+
+    action: Literal["approve", "reject"]
+    reason: str = Field(default="", max_length=500)
 
 
 # ============ 接入实例（步骤 5） ============
