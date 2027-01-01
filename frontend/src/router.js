@@ -6,12 +6,19 @@ import Login from './views/Login.vue'
 const routes = [
   { path: '/login', component: Login, meta: { public: true } },
   {
+    // 风险揭示书全屏页（不进侧栏布局）：未签署时广场只给目录级信息（G3）
+    path: '/risk-disclosure',
+    component: () => import('./views/RiskDisclosure.vue'),
+    meta: { roles: ['tenant_leader', 'promoter'], title: '风险揭示书' },
+  },
+  {
     path: '/',
     component: AppLayout,
     children: [
       { path: 'admin/tenants', component: () => import('./views/admin/Tenants.vue'), meta: { roles: ['super_admin'], title: '租户管理' } },
       { path: 'admin/catalog', component: () => import('./views/admin/Catalog.vue'), meta: { roles: ['super_admin'], title: '接入管理' } },
       { path: 'admin/signals', component: () => import('./views/admin/Signals.vue'), meta: { roles: ['super_admin'], title: '信号源管理' } },
+      { path: 'admin/signal-governance', component: () => import('./views/admin/SignalGovernance.vue'), meta: { roles: ['super_admin'], title: '信号治理' } },
       { path: 'admin/signal-shares', component: () => import('./views/admin/SignalShares.vue'), meta: { roles: ['super_admin'], title: '信号源分成' } },
       { path: 'admin/ledger', component: () => import('./views/admin/PlatformLedger.vue'), meta: { roles: ['super_admin'], title: '全局台账' } },
       { path: 'admin/settlements', component: () => import('./views/admin/PlatformSettlements.vue'), meta: { roles: ['super_admin'], title: '平台结算' } },
@@ -31,6 +38,8 @@ const routes = [
       { path: 'member/ledger', component: () => import('./views/member/MyLedger.vue'), meta: { roles: ['promoter'], title: '我的账单' } },
       { path: 'member/catalog', component: () => import('./views/CatalogPublic.vue'), meta: { roles: ['promoter'], title: '支持的券商与交易所' } },
       { path: 'member/signals', component: () => import('./views/SignalSquare.vue'), meta: { roles: ['promoter'], title: '信号源广场' } },
+      { path: 'member/my-signals', component: () => import('./views/member/MySignals.vue'), meta: { roles: ['tenant_leader', 'promoter'], title: '我的信号' } },
+      { path: 'member/verification', component: () => import('./views/member/MyVerification.vue'), meta: { roles: ['tenant_leader', 'promoter'], title: '实名认证' } },
       { path: 'signals/:id', component: () => import('./views/SignalDetail.vue'), meta: { roles: ['super_admin', 'tenant_leader', 'promoter'], title: '信号源详情' } },
       { path: 'member/team', component: () => import('./views/member/MyTeam.vue'), meta: { roles: ['promoter'], title: '我的团队' } },
       { path: 'member/address', component: () => import('./views/member/MyAddress.vue'), meta: { roles: ['promoter'], title: '收款地址' } },

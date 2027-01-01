@@ -31,6 +31,7 @@
         </div>
         <div class="page-actions">
           <el-button @click="goBack">返回</el-button>
+          <el-button v-if="canInteract" plain @click="openReport">举报</el-button>
           <a
             v-if="s.pamm_url"
             class="pamm-link"
@@ -44,6 +45,13 @@
           </a>
         </div>
       </div>
+
+      <el-alert v-if="s.stats_locked" type="warning" :closable="false" show-icon class="lock-alert">
+        <template #title>
+          <span>你尚未签署《信号广场风险揭示书》：当前只展示目录级信息，业绩数字、净值曲线与跟单链接已隐藏。</span>
+          <el-button size="small" type="primary" class="lock-btn" @click="goDisclosure">阅读并签署</el-button>
+        </template>
+      </el-alert>
 
       <!-- 关键指标 -->
       <div v-if="s.has_stats && s.stats" class="stat-grid">
@@ -196,6 +204,44 @@
           </div>
         </div>
       </SectionCard>
+
+      <!-- 评价 -->
+      <SectionCard title="用户评价" :desc="ratingDesc">
+        <div class="rate-head">
+          <div class="rate-avg">
+            <span class="num rate-num">{{ ratings.avg }}</span>
+            <el-rate :model-value="Math.round(Number(ratings.avg) || 0)" disabled />
+            <span class="muted">{{ ratings.count }} 条评价</span>
+          </div>
+        </div>
+
+        <div v-if="canInteract" class="rate-form">
+          <div class="rate-form-row">
+            <span class="rate-label">我的评分</span>
+            <el-rate v-model="rateForm.score" :max="5" />
+          </div>
+          <el-input
+            v-model="rateForm.comment"
+            type="textarea"
+            :rows="2"
+            maxlength="500"
+            placeholder="可选评语（仅在本团队有该策略结算流水的成员可评价，匿名展示）"
+          />
+          <div class="rate-form-foot">
+            <span class="muted">同一信号重复提交会更新你的评分；匿名展示，不显示身份。</span>
+            <el-button type="primary" size="small" :loading="rateSaving" @click="submitRating">提交评价</el-button>
+          </div>
+        </div>
+
+        <div v-if="ratings.items && ratings.items.length" class="rate-list">
+          <div v-for="(r, i) in ratings.items" :key="i" class="rate-item">
+            <el-rate :model-value="r.score" disabled size="small" />
+            <span class="muted rate-time">{{ fmtTime(r.created_at) }}</span>
+            <p v-if="r.comment" class="rate-comment">{{ r.comment }}</p>
+          </div>
+        </div>
+        <p v-else class="note">还没有评价。</p>
+      </SectionCard>
     </template>
 
     <!-- 错误 / 未找到 -->
@@ -204,15 +250,42 @@
         <el-button type="primary" @click="goBack">返回</el-button>
       </EmptyState>
     </SectionCard>
+
+    <!-- 举报 -->
+    <el-dialog v-model="reportDlg" title="举报该信号源" width="480px">
+      <el-form :model="reportForm" label-position="top">
+        <el-form-item label="举报类型">
+          <el-select v-model="reportForm.kind" style="width: 100%">
+            <el-option label="垃圾广告 / 引流" value="spam" />
+            <el-option label="涉嫌欺诈 / 虚假宣传" value="fraud" />
+            <el-option label="夸大 / 误导性表述" value="misleading" />
+            <el-option label="其他" value="other" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="补充说明">
+          <el-input
+            v-model="reportForm.detail"
+            type="textarea"
+            :rows="4"
+            maxlength="1000"
+            placeholder="请描述具体问题（例如承诺收益、冒充他人策略等）"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="reportDlg = false">取消</el-button>
+        <el-button type="primary" :loading="reportSaving" @click="submitReport">提交举报</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../api'
-import { fmt, fmtTime } from '../store'
+import { auth, fmt, fmtTime } from '../store'
 import AppIcon from '../components/AppIcon.vue'
 import StatTile from '../components/StatTile.vue'
 import SectionCard from '../components/SectionCard.vue'
@@ -356,12 +429,84 @@ function goBack() {
   else router.push('/')
 }
 
+// ---------- 风险揭示书（G3） ----------
+function goDisclosure() {
+  router.push({ path: '/risk-disclosure', query: { redirect: route.fullPath } })
+}
+
+// ---------- 评价 ----------
+const canInteract = computed(() => auth.role !== 'super_admin')
+const ratings = ref({ count: 0, avg: '0.00', items: [] })
+const rateForm = reactive({ score: 0, comment: '' })
+const rateSaving = ref(false)
+
+const ratingDesc = computed(() => {
+  if (!canInteract.value) return '超管视角只读'
+  return '匿名展示；仅在本团队有该策略结算流水的成员可评价'
+})
+
+async function loadRatings() {
+  try {
+    ratings.value = (await api.get(`/catalog/signals/${route.params.id}/ratings`)).data
+  } catch (e) {
+    /* 详情页主体不受影响，静默失败 */
+  }
+}
+
+async function submitRating() {
+  if (!rateForm.score) {
+    ElMessage.warning('请先选择 1~5 星评分')
+    return
+  }
+  rateSaving.value = true
+  try {
+    await api.post(`/catalog/signals/${route.params.id}/rating`, {
+      score: rateForm.score,
+      comment: rateForm.comment,
+    })
+    ElMessage.success('评价已提交')
+    rateForm.comment = ''
+    await loadRatings()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    rateSaving.value = false
+  }
+}
+
+// ---------- 举报 ----------
+const reportDlg = ref(false)
+const reportSaving = ref(false)
+const reportForm = reactive({ kind: 'other', detail: '' })
+
+function openReport() {
+  Object.assign(reportForm, { kind: 'other', detail: '' })
+  reportDlg.value = true
+}
+
+async function submitReport() {
+  reportSaving.value = true
+  try {
+    await api.post(`/catalog/signals/${route.params.id}/report`, {
+      kind: reportForm.kind,
+      detail: reportForm.detail,
+    })
+    ElMessage.success('举报已提交，平台会尽快核实')
+    reportDlg.value = false
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    reportSaving.value = false
+  }
+}
+
 onMounted(async () => {
   syncCols()
   window.addEventListener('resize', syncCols)
   loading.value = true
   try {
     s.value = (await api.get(`/catalog/signals/${route.params.id}`)).data
+    loadRatings()
   } catch (e) {
     if (!(e && e.response && e.response.status === 404)) ElMessage.error(errMsg(e))
     s.value = null
@@ -545,6 +690,96 @@ onBeforeUnmount(() => {
 
 .ret-dn {
   color: var(--ok);
+}
+
+.lock-alert {
+  margin-bottom: var(--sp-3);
+}
+
+.lock-btn {
+  margin-left: var(--sp-2);
+}
+
+.rate-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.rate-avg {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.rate-num {
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.rate-form {
+  margin-top: var(--sp-3);
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.rate-form-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.rate-label {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.rate-form-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+  font-size: var(--fs-xs);
+}
+
+.rate-list {
+  margin-top: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.rate-item {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.rate-time {
+  font-size: var(--fs-xs);
+}
+
+.rate-comment {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1100px) {

@@ -125,5 +125,11 @@
   - G3 闸门：`stats_unlocked(db, user)`（超管/无租户/开关关 → 放行；其余必须已确认当前版本）。`_signal_out(s, broker, unlocked=…)` 锁定态：`stats_locked=true`、`stats` 全 None、`has_stats=false`、`equity_curve=[]`、`pamm_url=""`、`stats_source="none"`；榜单锁定态只留 `rank`（`score/abnormal/factors/profit_total` 置 None/空），响应带 `stats_locked`。作用于 `/catalog/signals`（列表+详情）、`/catalog/signals/leaderboard`；`/my/signals*`（作者自己的）与 `/tenant/signals`（本租户团队长）不受限。前端进广场前必须先调 `POST /my/risk-disclosure/ack`。
   - 接口：`GET /my/risk-disclosure`（版本/条款/`acked`/`acked_at`/`required`）、`POST /my/risk-disclosure/ack {version}`（版本不符 409；幂等，保留首次时间与 IP；审计 `risk_disclosure.ack`）、`GET /platform/risk-disclosure-acks`（超管，`tenant_id/user_id/version` 过滤，合规取证）。
   - 分成上限（§8 第 6 项）：超管 PATCH 会员信号 `platform_share_pct` 超过 `member_signal.max_share_pct` → 422；平台自营信号不受限。
-- 待做（P1 余下）：前端页面（广场分页/榜单 tab、我的信号、上架向导、审核队列、举报/评价入口、规则页、风险揭示页）。
+- 前端（P1 第五批，`frontend/src`）：
+  - **风险揭示全屏页** `/risk-disclosure`（`RiskDisclosure.vue`，不进侧栏布局；未 `acked` 时勾选后 `POST /my/risk-disclosure/ack`，带 `?redirect=` 回原页）。广场/详情未签时显示 `.lock-bar` 提示 + `stats_locked` 锁定态。
+  - **广场** `/tenant/signals`、`/member/signals`（`SignalSquare.vue`）：三个页签「全部信号 / 榜单 / 规则」；列表走 `paged=true` 服务端分页（`size=12`）+ 券商/风险/状态/验证等级/排序/关键词筛选；榜单切 `board=score|return|drawdown|new|profit`；规则页渲染 `thresholds/score_weights/verification_levels/disclaimer`。
+  - **我的信号** `/member/my-signals`（`views/member/MySignals.vue`，团队长/推广员）：实名提示条 · 新建/编辑草稿（白名单字段，不显示 code/分成比例）· 提交审核 · 暂停/恢复/下架 · 审核时间轴 · 脱敏分成汇总 · 修订 diff。**实名认证** `/member/verification`（`views/member/MyVerification.vue`）。
+  - **详情页** `/signals/:id`（`SignalDetail.vue`）：锁定提示条 · 评价区（平均分/条目/1~5 星提交，仅非超管）· 举报弹窗（`spam/fraud/misleading/other`）。
+  - **超管信号治理** `/admin/signal-governance`（`views/admin/SignalGovernance.vue`）：五个页签「上架审核 / 举报处置 / 实名审核 / 平台参数 / 风险揭示留痕」（`/platform/signal-applications` `/platform/signal-reports` `/platform/verifications` `/platform/settings` `/platform/risk-disclosure-acks`）。侧栏菜单已接（超管「运营」组；推广员/团队长「我的信号」「实名认证」）。
+  - 验证只到 `npm run build` 通过（前端无单测）；**还缺**：引导式的分步上架向导（现在是单页表单）、团队长 `GET /tenant/signals` 的页面入口。
 - 测试：`backend/tests/test_rls_signal_write.py`（8 项，DB 层）+ `backend/tests/test_signal_member.py`（5 项）+ `backend/tests/test_signal_review.py`（7 项，状态机+留痕+RLS）+ `backend/tests/test_signal_square.py`（6 项，分页/榜单/规则/脱敏分成/团队长只读/违禁词）+ `backend/tests/test_signal_governance.py`（6 项，实名/修订/举报/评价/平台参数）+ `backend/tests/test_risk_disclosure.py`（5 项，G3 锁定/勾选留痕/榜单脱敏/开关/分成上限）；后端合计 **170 项**。注意：广场相关测试的 `_setup` 要 `ack_disclosure(client, headers)`（conftest 助手），否则业绩数字是锁定态。
