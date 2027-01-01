@@ -77,7 +77,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 cd backend
 $env:ADMIN_USERNAME="admin"; $env:ADMIN_PASSWORD="你的超管密码"
 python -m app.seed            # 建表 + 创建平台超管
-python -m app.migrate_rls     # 建 forex_app 角色 + 24 张表 RLS 策略（共 25 条策略，可重复执行）
+python -m app.migrate_rls     # 建 forex_app 角色 + 24 张表 RLS 策略（共 26 条策略，可重复执行）
 python -m app.seed_catalog    # 接入目录初始条目（券商/交易所，幂等）
 
 python -m pytest -q           # 期望 133 passed

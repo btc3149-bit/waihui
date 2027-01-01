@@ -274,3 +274,26 @@ ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS platform_share_pct NUMERIC(8
 CREATE UNIQUE INDEX IF NOT EXISTS uq_signal_sources_broker_master ON signal_sources (broker_id, master_account)
     WHERE broker_id IS NOT NULL AND master_account <> '';
 ALTER TABLE tenant_api_credentials ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ;
+
+-- ============================================================
+-- 5. 信号源会员自助上架：归属列 + 租户写策略（2027-01）
+-- ============================================================
+-- 旧库增量列（create_all 不会给已存在的表加列；ADD COLUMN IF NOT EXISTS 幂等）
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS tenant_id INT;
+ALTER TABLE signal_sources ADD COLUMN IF NOT EXISTS owner_user_id INT;
+CREATE INDEX IF NOT EXISTS ix_signal_sources_tenant_id ON signal_sources (tenant_id);
+
+-- 写策略：租户会话（app.tenant_id 已设）只能写自己租户的行；
+--         平台自营（tenant_id IS NULL）仍只由超管（superuser，绕过 RLS）维护。
+-- 1) 显式写 tenant_id IS NOT NULL：app_tenant_matches(NULL) 在“未设租户上下文”时返回 true，
+--    不加这一条，忘了设租户上下文的会话就能改平台自营信号源。
+-- 2) permissive 策略之间是 OR：read_all(FOR SELECT USING(true)) 与本条（FOR ALL）叠加后
+--    SELECT 仍然全表可见（广场不被收窄）；UPDATE/DELETE 只受本条约束（read_all 只对 SELECT 生效）。
+DROP POLICY IF EXISTS signal_sources_tenant_write ON signal_sources;
+CREATE POLICY signal_sources_tenant_write ON signal_sources
+    FOR ALL TO forex_app
+    USING (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id))
+    WITH CHECK (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+
+-- 放开 INSERT/UPDATE；**故意不授 DELETE**：作者不得自删（只能下线/归档），由数据库权限兜底
+GRANT INSERT, UPDATE ON signal_sources TO forex_app;

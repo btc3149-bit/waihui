@@ -409,6 +409,9 @@ class SignalSource(Base):
     __tablename__ = "signal_sources"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # 归属（2027-01 会员自助上架）：NULL = 平台自营（仅超管维护，RLS 只读）；非 NULL = 租户/会员所有，可由该租户会话写入
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id"), nullable=True, index=True)
+    owner_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | raising | running | paused | offline

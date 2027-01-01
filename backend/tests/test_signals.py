@@ -168,7 +168,11 @@ def test_signal_validation_and_conflicts(client):
 
 
 def test_signal_table_rls_readonly_for_app_role(client):
-    """信号源表在数据库层对应用角色只读：无租户上下文也能 SELECT，但 INSERT 被 RLS 拒绝。"""
+    """平台自营信号源（tenant_id IS NULL）在数据库层仍只读：无租户上下文的会话能 SELECT，但 INSERT 被 RLS 拒绝。
+
+    2027-01 起 signal_sources 新增租户写策略（见 tests/test_rls_signal_write.py）：
+    租户会话可写自己租户的行，平台自营（tenant_id NULL）仍只由超管维护。
+    """
     ha, _hl, _hm, b = _setup(client)
     ok = {**BASE_SIGNAL, "broker_id": b["id"], "pamm_url": "https://pamm.example.com/s/1", "status": "raising"}
     assert client.post("/api/v1/platform/signals", json=ok, headers=ha).status_code == 200
