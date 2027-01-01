@@ -7,7 +7,7 @@ import pytest
 from app.engine.signal_stats import compute_signal_stats
 from app.database import rls_enabled  # noqa: F401  (确保测试环境加载)
 
-from .conftest import admin_headers, create_member, create_tenant, login
+from .conftest import ack_disclosure, admin_headers, create_member, create_tenant, login
 
 BROKER = {"name": "EC Markets", "code": "ecmarkets", "website": "https://www.ecmarkets.com", "access_modes": ["mt5", "csv"]}
 
@@ -91,6 +91,7 @@ def test_signal_stats_auto_from_flows_import_refresh_and_manual_fallback(client)
     hl = login(client, "stats_leader", "leader-pass1")
     create_member(client, hl, "stats_m1")
     hm = login(client, "stats_m1", "member-pass1")
+    ack_disclosure(client, hm)
 
     # 建一个上架信号源（绑定 EC Markets + master M-100），此时无流水
     r = client.post("/api/v1/platform/signals", json=_signal_body(b["id"], "ec-alpha", "M-100", start_date=""), headers=ha)

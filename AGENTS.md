@@ -25,7 +25,7 @@
 - `docs/` 方案文档（v1 历史、v2 拍板稿）
 - `backend/app/` 应用代码
 - `backend/migrations/` SQL 迁移（RLS）
-- `backend/tests/` 测试（164 项）
+- `backend/tests/` 测试（170 项）
 - `scripts/` 备份/恢复脚本（backup.sh / restore.sh / local-backup.ps1）；部署说明在 `docs/部署文档.md`；上线检查清单 `docs/上线检查清单.md`
 - `frontend/` 前端（Vue3 + Element Plus + Vite；三端按角色切换）
 - `connector/` MT5 只读 connector（Windows VPS 专用；解析器与推送客户端跨平台可测）
@@ -42,7 +42,7 @@
 - 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
 - 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
-- 测试：`cd backend && DATABASE_URL=.../forex_test python -m pytest -q`（164 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 7 项、会员自助上架 5 项、会员上架审核 7 项、信号广场 v1 6 项、信号广场治理 6 项）。
+- 测试：`cd backend && DATABASE_URL=.../forex_test python -m pytest -q`（170 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 8 项、会员自助上架 5 项、会员上架审核 7 项、信号广场 v1 6 项、信号广场治理 6 项、风险揭示与分成上限 5 项）。
 
 ## 四期约定（运营加固）
 
@@ -115,11 +115,15 @@
   - `GET /my/signals/{id}/reviews`（作者审核时间轴，倒序）与 `GET /my/signals/{id}/shares`（**脱敏汇总**：totals + periods，**不含 `details`/`tenant_id`/`tenant_code`**）；两者先 `assert_signal_owner`，越权 404。
   - `GET /tenant/signals`（`require_tenant_leader`，本租户 `owner_kind=member` 只读；RLS 对 signal_sources 的 SELECT 是全表 `USING(true)`，**所以必须显式 `tenant_id == user.tenant_id` 过滤**；输出不含 `platform_share_pct`）。
   - 违禁词机审 `engine/signal_guard.py`（`find_banned_terms`，归一化=转小写+去空白，防「保 本」绕过）：会员 create / patch / submit 三处拦截 → 400 指出词；**词表不收「承诺收益/保证盈利」这类可否定表述的词**（合规文案「不承诺收益」不能误杀）。
-- 治理表（P1 第三批，5 张新表 → 全库 **32 表 / 30 RLS / 37 策略**）：
+- 治理表（P1 第三批起，6 张新表 → 全库 **33 表 / 31 RLS / 39 策略**）：
   - `member_verifications`（实名，§8 第 4 项）：`real_name_enc`/`id_no_enc` Fernet 加密（复用 `PAYOUT_ENC_KEY`，接口只回 `*_masked`：`张*` / `1101**********1234`）；`GET/POST /my/verification`、`GET /platform/verifications`、`POST /platform/verifications/{id}/review`。**提交审核前必须 `status='verified'`**（否则 400，受 `member_signal.require_verification` 开关控制）。RLS 只让租户会话写 `status='pending'` → **会员无法自我认证**（verified/rejected 只由超管 superuser 写）。
   - `signal_revisions`（append-only 留证）：草稿 patch 时写 `changed_fields` + `diff{old,new}` + 快照，`version` 递增；无变化不写。`GET /my/signals/{id}/revisions`、`GET /platform/signals/{id}/revisions`。RLS `REVOKE UPDATE, DELETE`。
   - `signal_reports`（举报，民法典 1197）：`POST /catalog/signals/{id}/report`（同人同信号未处置只能一条 → 409；不能举报自己的信号 → 400）；超管 `GET /platform/signal-reports`、`POST /platform/signal-reports/{id}/handle`（`dismiss` / `warn` 打 `flags=举报警告` / `offline` 下架 + `signal_reviews` 留证）。RLS 会员只能建 `status='open'`、无 UPDATE → 处置只走超管。
   - `signal_ratings`（评价）：`POST /catalog/signals/{id}/rating`（1~5 分）；**只有本租户有该 master 结算流水的成员可评**（`has_matched_flow` 用租户会话查 `settlements+settlement_items`，口径同 signal_stats）→ 否则 403；每人每信号一条（重复=更新）；公开 `GET /catalog/signals/{id}/ratings` 只回 `count/avg/匿名 items`（不含 user_id/tenant_id），广场列表/详情带 `rating`。
-  - `platform_settings`（key/value JSON，白名单见 `engine/platform_settings.py`）：`member_signal.enabled`（会员上架总开关 = 合规熔断 G1，关掉后会员写接口全 403）、`member_signal.require_verification`、`member_signal.max_share_pct`（默认 50）、`signal_guard.extra_terms`（机审追加词）；`GET /platform/settings`、`PUT /platform/settings/{key}`（超管，审计 `setting.update`）；RLS 全租户只读、`REVOKE INSERT/UPDATE/DELETE`。
-- 待做（P1 余下）：前端页面（广场分页/榜单 tab、我的信号、上架向导、审核队列、举报/评价入口、规则页）；`platform_share_pct` 超管设置时按 `member_signal.max_share_pct` 校验；`risk_disclosure_acks`（G3 风险揭示留痕）。
-- 测试：`backend/tests/test_rls_signal_write.py`（7 项，DB 层）+ `backend/tests/test_signal_member.py`（5 项）+ `backend/tests/test_signal_review.py`（7 项，状态机+留痕+RLS）+ `backend/tests/test_signal_square.py`（6 项，分页/榜单/规则/脱敏分成/团队长只读/违禁词）+ `backend/tests/test_signal_governance.py`（6 项，实名/修订/举报/评价/平台参数）；后端合计 **164 项**。
+  - `platform_settings`（key/value JSON，白名单见 `engine/platform_settings.py`）：`member_signal.enabled`（会员上架总开关 = 合规熔断 G1，关掉后会员写接口全 403）、`member_signal.require_verification`、`member_signal.max_share_pct`（默认 50）、`member_signal.require_risk_ack`（默认开，G3）、`signal_guard.extra_terms`（机审追加词）；`GET /platform/settings`、`PUT /platform/settings/{key}`（超管，审计 `setting.update`）；RLS 全租户只读、`REVOKE INSERT/UPDATE/DELETE`。
+  - `risk_disclosure_acks`（P1 第四批，合规缓解 G3）：`tenant_id/user_id/version(16)/ip(64)/created_at`，唯一 `(user_id, version)`，append-only（RLS 同租户 SELECT+INSERT，`REVOKE UPDATE, DELETE`）。文本与版本在 `engine/risk_disclosure.py`（`DISCLOSURE_VERSION="v1"`，改文本就升版本 → 旧确认失效）。
+  - G3 闸门：`stats_unlocked(db, user)`（超管/无租户/开关关 → 放行；其余必须已确认当前版本）。`_signal_out(s, broker, unlocked=…)` 锁定态：`stats_locked=true`、`stats` 全 None、`has_stats=false`、`equity_curve=[]`、`pamm_url=""`、`stats_source="none"`；榜单锁定态只留 `rank`（`score/abnormal/factors/profit_total` 置 None/空），响应带 `stats_locked`。作用于 `/catalog/signals`（列表+详情）、`/catalog/signals/leaderboard`；`/my/signals*`（作者自己的）与 `/tenant/signals`（本租户团队长）不受限。前端进广场前必须先调 `POST /my/risk-disclosure/ack`。
+  - 接口：`GET /my/risk-disclosure`（版本/条款/`acked`/`acked_at`/`required`）、`POST /my/risk-disclosure/ack {version}`（版本不符 409；幂等，保留首次时间与 IP；审计 `risk_disclosure.ack`）、`GET /platform/risk-disclosure-acks`（超管，`tenant_id/user_id/version` 过滤，合规取证）。
+  - 分成上限（§8 第 6 项）：超管 PATCH 会员信号 `platform_share_pct` 超过 `member_signal.max_share_pct` → 422；平台自营信号不受限。
+- 待做（P1 余下）：前端页面（广场分页/榜单 tab、我的信号、上架向导、审核队列、举报/评价入口、规则页、风险揭示页）。
+- 测试：`backend/tests/test_rls_signal_write.py`（8 项，DB 层）+ `backend/tests/test_signal_member.py`（5 项）+ `backend/tests/test_signal_review.py`（7 项，状态机+留痕+RLS）+ `backend/tests/test_signal_square.py`（6 项，分页/榜单/规则/脱敏分成/团队长只读/违禁词）+ `backend/tests/test_signal_governance.py`（6 项，实名/修订/举报/评价/平台参数）+ `backend/tests/test_risk_disclosure.py`（5 项，G3 锁定/勾选留痕/榜单脱敏/开关/分成上限）；后端合计 **170 项**。注意：广场相关测试的 `_setup` 要 `ack_disclosure(client, headers)`（conftest 助手），否则业绩数字是锁定态。

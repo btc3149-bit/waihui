@@ -676,6 +676,12 @@ class PlatformSettingIn(BaseModel):
     note: str = Field(default="", max_length=200)
 
 
+class RiskDisclosureAckIn(BaseModel):
+    """勾选风险揭示书（G3）：必须带上用户读到的版本号，旧页面提交旧版本 → 409。"""
+
+    version: str = Field(min_length=1, max_length=16)
+
+
 # ============ 接入实例（步骤 5） ============
 def _check_regex(v: str, name: str) -> str:
     try:

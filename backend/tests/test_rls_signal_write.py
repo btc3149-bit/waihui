@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import AdminSessionLocal, Base, engine_admin, rls_enabled
-from app.models import SignalSource, Tenant, User
+from app.models import RiskDisclosureAck, SignalSource, Tenant, User
 from app.security import hash_password
 
 pytestmark = pytest.mark.rls
@@ -180,3 +180,41 @@ def test_no_delete_grant_for_app_role(sig_env):
         assert "permission denied" in str(ei.value).lower(), str(ei.value)
         db.rollback()
     assert "a-1" in _codes()
+
+
+def test_risk_disclosure_ack_append_only_and_tenant_isolated(sig_env):
+    """风险揭示留痕（G3）：租户只能写自己租户的行、看不到别家行；append-only 不授 UPDATE / DELETE。"""
+    eng = _app_engine()
+    # 1) 本租户可写（INSERT WITH CHECK 同租户）
+    with Session(eng) as db:
+        db.execute(text("SET LOCAL app.tenant_id = '1'"))
+        db.add(RiskDisclosureAck(tenant_id=1, user_id=10, version="v1", ip="127.0.0.1"))
+        db.commit()
+    # 2) 写别家租户 → RLS 拒绝
+    with Session(eng) as db:
+        db.execute(text("SET LOCAL app.tenant_id = '1'"))
+        db.add(RiskDisclosureAck(tenant_id=2, user_id=20, version="v1", ip="127.0.0.1"))
+        with pytest.raises(Exception) as ei:
+            db.commit()
+        _assert_rls_error(ei.value)
+        db.rollback()
+    # 3) 租户 2 的会话看不到租户 1 的留痕；租户 1 能看到自己那条
+    with Session(eng) as db:
+        db.execute(text("SET LOCAL app.tenant_id = '2'"))
+        assert db.execute(text("SELECT id FROM risk_disclosure_acks")).all() == []
+    with Session(eng) as db:
+        db.execute(text("SET LOCAL app.tenant_id = '1'"))
+        assert len(db.execute(text("SELECT id FROM risk_disclosure_acks")).all()) == 1
+    # 4) 留痕不可改、不可删（forex_app 无 UPDATE / DELETE 权限）
+    with Session(eng) as db:
+        db.execute(text("SET LOCAL app.tenant_id = '1'"))
+        with pytest.raises(Exception) as ei:
+            db.execute(text("UPDATE risk_disclosure_acks SET version = 'v9'"))
+        assert ("permission denied" in str(ei.value).lower()) or ("row-level security" in str(ei.value).lower())
+        db.rollback()
+    with Session(eng) as db:
+        db.execute(text("SET LOCAL app.tenant_id = '1'"))
+        with pytest.raises(Exception) as ei:
+            db.execute(text("DELETE FROM risk_disclosure_acks"))
+        assert "permission denied" in str(ei.value).lower()
+        db.rollback()

@@ -24,7 +24,7 @@ from app.config import settings
 from app.database import AdminSessionLocal, SessionLocal, rls_enabled
 from app.models import SignalReview, SignalSource
 
-from .conftest import admin_headers, create_member, create_tenant, login
+from .conftest import ack_disclosure, admin_headers, create_member, create_tenant, login
 
 BROKER = {"name": "EC Markets", "code": "ecmarkets", "website": "https://www.ecmarkets.com", "access_modes": ["mt5", "csv"]}
 
@@ -59,6 +59,8 @@ def _setup(client, code="revsig"):
     assert r.status_code == 200, r.text
     _verify(client, ha, hm1)
     _verify(client, ha, hm2)
+    for h in (hl, hm1, hm2, hb):
+        ack_disclosure(client, h)
     return ha, hl, hm1, hm2, hb, b, ta, tb
 
 

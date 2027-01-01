@@ -137,3 +137,12 @@ def create_member(client: TestClient, headers: dict, username: str, parent_node_
     r = client.post("/api/v1/members", json=body, headers=headers)
     assert r.status_code == 200, r.text
     return r.json()
+
+
+def ack_disclosure(client: TestClient, headers: dict) -> dict:
+    """勾选风险揭示书（G3）：未勾选时广场只给目录级信息（业绩数字 / 净值曲线 / PAMM 链接被抹掉）。"""
+    r = client.get("/api/v1/my/risk-disclosure", headers=headers)
+    assert r.status_code == 200, r.text
+    r = client.post("/api/v1/my/risk-disclosure/ack", json={"version": r.json()["version"]}, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()

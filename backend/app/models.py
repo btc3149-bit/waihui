@@ -597,6 +597,26 @@ class PlatformSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class RiskDisclosureAck(Base):
+    """风险揭示书确认留痕（P1 第四批，合规缓解 G3）：未勾选前信号广场只给目录级信息。
+
+    一行 = 一个用户对一个版本的一次确认（`user_id + version` 唯一；文本升级换 `version` 后旧确认失效）。
+    留痕四要素：`user_id` / `version` / `created_at` / `ip`。append-only，不授 UPDATE / DELETE。
+
+    RLS：同租户 SELECT + INSERT（`tenant_id IS NOT NULL AND app_tenant_matches(tenant_id)`）。
+    """
+
+    __tablename__ = "risk_disclosure_acks"
+    __table_args__ = (UniqueConstraint("user_id", "version", name="uq_risk_ack_user_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    version: Mapped[str] = mapped_column(String(16), nullable=False)
+    ip: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class SignalShare(Base):
     """信号源分成台账（步骤 4）：平台 20% 服务费中单列给信号源的分成，平台级台账，线下结算。
 

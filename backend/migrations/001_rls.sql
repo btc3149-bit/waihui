@@ -400,3 +400,20 @@ CREATE POLICY platform_settings_read_all ON platform_settings
     FOR SELECT TO forex_app
     USING (true);
 REVOKE INSERT, UPDATE, DELETE ON platform_settings FROM forex_app;
+
+-- ============================================================
+-- 8. 信号广场风险揭示确认留痕（P1 第四批，合规缓解 G3）（2027-01）
+-- ============================================================
+-- 口径：append-only（一人一版本一行，唯一约束 uq_risk_ack_user_version）；
+--       同租户 SELECT / INSERT，不授 UPDATE / DELETE（留痕不可改）。
+ALTER TABLE risk_disclosure_acks ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS risk_disclosure_acks_isolation ON risk_disclosure_acks;
+CREATE POLICY risk_disclosure_acks_isolation ON risk_disclosure_acks
+    FOR SELECT TO forex_app
+    USING (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+DROP POLICY IF EXISTS risk_disclosure_acks_member_insert ON risk_disclosure_acks;
+CREATE POLICY risk_disclosure_acks_member_insert ON risk_disclosure_acks
+    FOR INSERT TO forex_app
+    WITH CHECK (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+REVOKE UPDATE, DELETE ON risk_disclosure_acks FROM forex_app;
+GRANT SELECT, INSERT ON risk_disclosure_acks TO forex_app;

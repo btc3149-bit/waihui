@@ -10,6 +10,7 @@
 | `member_signal.enabled` | bool | `True` | 会员自助上架总开关（合规熔断 G1：一键停掉会员写入） |
 | `member_signal.require_verification` | bool | `True` | 提交审核前必须实名（`member_verifications.status='verified'`） |
 | `member_signal.max_share_pct` | number | `50` | 会员信号 `platform_share_pct` 上限（超管设比例时的上限） |
+| `member_signal.require_risk_ack` | bool | `True` | 未勾选风险揭示书前，广场只给目录级信息（不显示业绩数字/净值曲线/PAMM 链接，G3） |
 | `signal_guard.extra_terms` | list[str] | `[]` | 机审词库**追加**词（运营可随时加词，不用发版） |
 
 注意：本模块不做鉴权，路由层必须自己保证写入是超管（`require_super_admin`）。
@@ -26,6 +27,7 @@ KNOWN: dict[str, tuple[Any, str, str]] = {
     "member_signal.enabled": (True, "bool", "会员自助上架总开关（关=会员不能新建/编辑/提交/改状态）"),
     "member_signal.require_verification": (True, "bool", "提交审核前必须完成实名认证"),
     "member_signal.max_share_pct": (50, "number", "会员信号 platform_share_pct 上限（0~100）"),
+    "member_signal.require_risk_ack": (True, "bool", "未勾选风险揭示书前广场只给目录级信息（G3）"),
     "signal_guard.extra_terms": ([], "list", "文案机审追加违禁词（词表在 engine/signal_guard.py）"),
 }
 

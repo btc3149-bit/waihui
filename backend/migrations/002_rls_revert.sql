@@ -93,3 +93,9 @@ GRANT DELETE ON signal_ratings TO forex_app;
 DROP POLICY IF EXISTS platform_settings_read_all ON platform_settings;
 ALTER TABLE platform_settings DISABLE ROW LEVEL SECURITY;
 GRANT INSERT, UPDATE, DELETE ON platform_settings TO forex_app;
+
+-- 信号广场风险揭示确认留痕回滚（P1 第四批，2027-01）
+DROP POLICY IF EXISTS risk_disclosure_acks_isolation ON risk_disclosure_acks;
+DROP POLICY IF EXISTS risk_disclosure_acks_member_insert ON risk_disclosure_acks;
+ALTER TABLE risk_disclosure_acks DISABLE ROW LEVEL SECURITY;
+GRANT UPDATE, DELETE ON risk_disclosure_acks TO forex_app;

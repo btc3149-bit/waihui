@@ -8,7 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import SessionLocal, rls_enabled
 from app.models import SignalSource
 
-from .conftest import admin_headers, create_member, create_tenant, login
+from .conftest import ack_disclosure, admin_headers, create_member, create_tenant, login
 
 BROKER = {"name": "山海证券 ZFX", "code": "zfx", "website": "https://www.zfx.com", "access_modes": ["mt5", "csv"]}
 BASE_SIGNAL = {
@@ -39,6 +39,8 @@ def _setup(client):
     hl = login(client, "sig_leader", "leader-pass1")
     create_member(client, hl, "sig_m1")
     hm = login(client, "sig_m1", "member-pass1")
+    ack_disclosure(client, hl)
+    ack_disclosure(client, hm)
     return ha, hl, hm, b
 
 

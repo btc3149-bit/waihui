@@ -16,6 +16,8 @@ from sqlalchemy.orm import Session
 
 from ..database import get_admin_db
 from ..deps import audit, get_current_user, require_super_admin
+from ..engine.platform_settings import get_setting
+from ..engine.risk_disclosure import STAT_KEYS, stats_unlocked
 from ..engine.signal_board import BOARDS, NEW_SIGNAL_DAYS, board_rules, compute_score, eligible
 from ..engine.signal_shares import generate_signal_shares, share_out
 from ..engine.signal_stats import recompute_signal_stats
@@ -58,8 +60,27 @@ def _broker_brief(b: Broker | None) -> dict | None:
     }
 
 
-def _signal_out(s: SignalSource, broker: Broker | None) -> dict:
-    return {
+def _signal_out(s: SignalSource, broker: Broker | None, unlocked: bool = True) -> dict:
+    """公共投影（三端广场 / 直链详情）。
+
+    `unlocked=False` → G3 锁定态（未勾选风险揭示书）：只给目录级信息（名称/策略类型/风险等级/徽章），
+    业绩数字、净值曲线、PAMM 链接、业绩来源一律抹掉；`stats_locked=true` 提示前端先走揭示书。
+    """
+    stats = {
+        "return_total": _dec_str(s.stat_return_total),
+        "return_1m": _dec_str(s.stat_return_1m),
+        "return_3m": _dec_str(s.stat_return_3m),
+        "return_6m": _dec_str(s.stat_return_6m),
+        "return_12m": _dec_str(s.stat_return_12m),
+        "max_drawdown": _dec_str(s.stat_max_drawdown),
+        "win_rate": _dec_str(s.stat_win_rate),
+        "running_days": s.stat_running_days,
+        "followers": s.stat_followers,
+        "aum": _dec_str(s.stat_aum),
+    }
+    if not unlocked:
+        stats = {k: None for k in STAT_KEYS}
+    out = {
         "id": s.id,
         "code": s.code,
         "name": s.name,
@@ -67,7 +88,7 @@ def _signal_out(s: SignalSource, broker: Broker | None) -> dict:
         "broker_id": s.broker_id,
         "broker": _broker_brief(broker),
         "master_account": s.master_account or "",
-        "pamm_url": s.pamm_url or "",
+        "pamm_url": (s.pamm_url or "") if unlocked else "",
         "logo_url": s.logo_url or "",
         "provider": s.provider,
         "provider_name": s.provider_name or "",
@@ -83,29 +104,20 @@ def _signal_out(s: SignalSource, broker: Broker | None) -> dict:
         "tags": s.tags or [],
         "sort_order": s.sort_order,
         "base_capital": _dec_str(s.base_capital) if s.base_capital is not None else "10000",
-        "stats_source": s.stats_source or "none",
+        "stats_source": (s.stats_source or "none") if unlocked else "none",
         "verification_level": s.verification_level or "L2",
         "ea_declared": s.ea_declared or "",
         "discoverable": bool(s.discoverable),
         "flags": s.flags or [],
-        "stats_updated_at": s.stats_updated_at.isoformat() if s.stats_updated_at else None,
-        "stats": {
-            "return_total": _dec_str(s.stat_return_total),
-            "return_1m": _dec_str(s.stat_return_1m),
-            "return_3m": _dec_str(s.stat_return_3m),
-            "return_6m": _dec_str(s.stat_return_6m),
-            "return_12m": _dec_str(s.stat_return_12m),
-            "max_drawdown": _dec_str(s.stat_max_drawdown),
-            "win_rate": _dec_str(s.stat_win_rate),
-            "running_days": s.stat_running_days,
-            "followers": s.stat_followers,
-            "aum": _dec_str(s.stat_aum),
-        },
-        "has_stats": any(getattr(s, f) is not None for f in STAT_FIELDS),
-        "equity_curve": s.equity_curve or [],
+        "stats_updated_at": s.stats_updated_at.isoformat() if (unlocked and s.stats_updated_at) else None,
+        "stats": stats,
+        "has_stats": unlocked and any(getattr(s, f) is not None for f in STAT_FIELDS),
+        "stats_locked": not unlocked,
+        "equity_curve": (s.equity_curve or []) if unlocked else [],
         "created_at": s.created_at.isoformat() if s.created_at else None,
         "updated_at": s.updated_at.isoformat() if s.updated_at else None,
     }
+    return out
 
 
 def _admin_out(s: SignalSource, broker: Broker | None) -> dict:
@@ -194,6 +206,19 @@ def _check_unique_binding(db: Session, broker_id: int | None, master_account: st
         raise HTTPException(status_code=409, detail=f"该券商与 master 账户已绑定其他信号源（{dup.code}）")
 
 
+def _check_share_pct(db: Session, owner_kind: str | None, pct: Decimal | None) -> None:
+    """会员信号分成比例上限：`platform_settings['member_signal.max_share_pct']`（默认 50）。
+
+    平台自营信号不受限；会员信号的 `platform_share_pct` 只由超管审批设定（§8 第 6 项），
+    设定值超过上限 → 422（运营在 /platform/settings 调上限即可，无需发版）。
+    """
+    if pct is None or (owner_kind or "platform") != "member":
+        return
+    cap = get_setting(db, "member_signal.max_share_pct")
+    if cap is not None and Decimal(str(pct)) > Decimal(str(cap)):
+        raise HTTPException(status_code=422, detail=f"会员信号分成比例不得超过平台上限 {cap}%（当前 {pct}）")
+
+
 # ============ 三端只读（已登录即可） ============
 
 
@@ -273,9 +298,10 @@ def catalog_signals(
         rows = rows[start : start + size]
     bmap = _brokers_map(db, rows)
     rmap = _rating_map(db, [s.id for s in rows])
+    unlocked = stats_unlocked(db, _user)  # G3：未勾选风险揭示书 → 只给目录级信息
     items = []
     for s in rows:
-        out = _signal_out(s, bmap.get(s.broker_id))
+        out = _signal_out(s, bmap.get(s.broker_id), unlocked=unlocked)
         out["rating"] = rmap.get(s.id, {"count": 0, "avg": "0.00"})
         items.append(out)
     if paged:
@@ -335,17 +361,18 @@ def catalog_signal_leaderboard(
 
     scored = scored[:limit]
     bmap = _brokers_map(db, [s for s, _ in scored])
+    unlocked = stats_unlocked(db, _user)  # G3：未勾选揭示书 → 榜单只给榜单位次与目录级信息
     items = []
     for idx, (s, sc) in enumerate(scored, start=1):
-        out = _signal_out(s, bmap.get(s.broker_id))
+        out = _signal_out(s, bmap.get(s.broker_id), unlocked=unlocked)
         out["rank"] = idx
-        out["score"] = str(sc["score"])
-        out["abnormal"] = sc["abnormal"]
-        out["factors"] = {k: str(v) for k, v in sc["factors"].items()}
+        out["score"] = str(sc["score"]) if unlocked else None
+        out["abnormal"] = sc["abnormal"] if unlocked else None
+        out["factors"] = {k: str(v) for k, v in sc["factors"].items()} if unlocked else {}
         if board == "profit":
-            out["profit_total"] = str(profit_map.get(s.id, Decimal("0")))
+            out["profit_total"] = str(profit_map.get(s.id, Decimal("0"))) if unlocked else None
         items.append(out)
-    return {"board": board, "board_label": BOARDS[board], "rules_version": "v1", "count": len(items), "items": items}
+    return {"board": board, "board_label": BOARDS[board], "rules_version": "v1", "count": len(items), "items": items, "stats_locked": not unlocked}
 
 
 
@@ -359,7 +386,7 @@ def catalog_signal_detail(
     if s is None or s.status not in PUBLIC_STATUSES:
         raise HTTPException(status_code=404, detail="信号源不存在或未上架")
     broker = db.get(Broker, s.broker_id) if s.broker_id is not None else None
-    out = _signal_out(s, broker)
+    out = _signal_out(s, broker, unlocked=stats_unlocked(db, _user))
     out["rating"] = _rating_map(db, [s.id]).get(s.id, {"count": 0, "avg": "0.00"})
     return out
 
@@ -424,6 +451,8 @@ def update_signal(
     _check_unique_binding(
         db, merged.get("broker_id"), data.get("master_account", row.master_account), exclude_id=signal_id
     )
+    if "platform_share_pct" in data:
+        _check_share_pct(db, row.owner_kind, data["platform_share_pct"])
     for k, v in data.items():
         setattr(row, k, v)
     if any(f in data for f in STAT_FIELDS):

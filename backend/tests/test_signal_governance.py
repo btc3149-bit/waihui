@@ -36,7 +36,7 @@ from app.models import (
 )
 from app.payouts.crypto import decrypt_secret
 
-from .conftest import admin_headers, create_member, create_tenant, login
+from .conftest import ack_disclosure, admin_headers, create_member, create_tenant, login
 
 BROKER = {"name": "EC Markets", "code": "ecmarkets", "website": "https://www.ecmarkets.com", "access_modes": ["mt5", "csv"]}
 
@@ -52,6 +52,8 @@ def _setup(client, code="gov"):
     hm2 = login(client, f"{code}_m2", "member-pass1")
     tb = create_tenant(client, ha, f"{code}-b", f"{code}_bleader")
     hb = login(client, f"{code}_bleader", "leader-pass1")
+    for h in (hl, hm1, hm2, hb):
+        ack_disclosure(client, h)
     return ha, hl, hm1, hm2, hb, b, ta, tb
 
 
@@ -587,6 +589,7 @@ def test_platform_settings_and_kill_switch(client):
         "member_signal.enabled",
         "member_signal.require_verification",
         "member_signal.max_share_pct",
+        "member_signal.require_risk_ack",
         "signal_guard.extra_terms",
     }
     assert by_key["member_signal.enabled"]["value"] is True and by_key["member_signal.enabled"]["is_default"] is True
