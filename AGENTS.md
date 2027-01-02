@@ -42,7 +42,7 @@
 - 没收：佣金明细 `status=forfeited`、月结单 `payable=0`、周期汇总 `payable_total` 扣减；已打款周期不可没收；含 forfeited 的周期禁止重算。
 - 月结全自动：`POST /api/v1/platform/periods/{period}/close` 或 `cd backend && python -m app.close --period YYYY-MM`（供 cron）；connector 推送成功后自动计算该周期。
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
-- 测试：`cd backend && DATABASE_URL=.../forex_test python -m pytest -q`（170 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 8 项、会员自助上架 5 项、会员上架审核 7 项、信号广场 v1 6 项、信号广场治理 6 项、风险揭示与分成上限 5 项）。
+- 测试：`cd backend && DATABASE_URL=.../forex_test python -m pytest -q`（179 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 8 项、会员自助上架 5 项、会员上架审核 7 项、信号广场 v1 6 项、信号广场治理 6 项、风险揭示与分成上限 5 项、历史业绩导入 8 项）。
 
 ## 多券商接入约定（采集开放、跟单收口，2027-01-02 拍板）
 
@@ -52,7 +52,17 @@
 - 目录投影：`_broker_brief` 带 `is_partner`；`_signal_out` 带 `followable`（绑定券商 is_partner）。前端：超管目录页合作/仅采集标记、广场「仅业绩展示」徽章、详情页非合作券商警示条 + PAMM 跟单按钮收口。
 - 揭示书 `DISCLOSURE_VERSION="v2"`：增补第 6 条（业绩来源差异 / 导入采集业绩不构成平台认证 / 跟单以合作券商实时对账为准）；改文本必须升版本。
 - 合规红线不做：按导入量收费、券商开户返佣、托管对赌；订阅费进法务意见书清单暂不做。
-- P1 待办：历史导入认证通道（`signal_import_statements`：SHA256 留证 + 核验状态机 + 三档徽章 + 新秀榜豁免）。
+
+## 历史业绩导入认证约定（P2 批次 2，2027-01-02 上线）
+
+- 留证表 `signal_import_statements`（append-only：RLS 对 forex_app 仅 SELECT+INSERT，REVOKE UPDATE/DELETE；唯一约束 signal_source_id+file_hash）。作者上传 CSV（表头必须 `period,net_profit`，可选 `deposit,withdrawal`，≤2MB）→ SHA256 留证 + 解析 + 防伪 → pending。
+- 防伪三道：同信号同哈希 409 去重；重叠月与平台流水交叉比对（复用 signal_stats 口径，mismatch/ok/no_overlap/skipped 记入 anomalies）；异常检测（单月相对 base_capital >15%、月份断档、含出金提示）。
+- 核验状态机（仅超管）：`POST /platform/import-statements/{id}/verify`（verified/rejected，驳回必填理由，重复处置 409）；核验后按留证行重算 `signal_sources.history_source`（none | imported_unverified | imported_verified）。**注意 `_recompute_history_source` 开头必须 `db.flush()`**（会话 autoflush=False，否则 SELECT 读不到同事务改动——曾致核验后徽章不变的真 bug）。
+- 导入业绩永不进 settlements、不产生分成，只做展示徽章。`GET /my/signals/{id}/import-statements`（作者清单）、`GET /platform/import-statements?status=&signal_id=`（超管队列，带 signal_name/code/status）。
+- 新秀榜豁免：board=new 且 history_source=imported_verified → `eligible(s, waive_periods_days=True)` 只豁免「≥2 期/≥60 天」；L2、stats_source=auto、回撤、stale 底线不豁免；规则页 `thresholds.new_show_waiver` 公示。
+- 生产迁移已做：`signal_sources.history_source` ALTER + `signal_import_statements` create_all + migrate_rls（两策略）；后续新环境靠 create_all + migrate_rls。
+- 测试：`tests/test_signal_import.py` 8 项（解析纯函数 3 + 上传/去重/校验 + 交叉比对 + 核验状态机 + 新秀榜豁免 + RLS append-only 5 项语义：无租户上下文 0 行 / 带上下文可读 / UPDATE 被拒）；全量 179 项。
+- 前端：MySignals「历史业绩」弹窗（上传 + 清单 + 异常 chip）、广场/详情「历史导入 · 已核验/待核验」徽章、详情未核验警示条、治理页新页签「历史导入核验」（队列 + 通过/驳回）。e2e A2 断言 6 页签。
 
 ## 四期约定（运营加固）
 
