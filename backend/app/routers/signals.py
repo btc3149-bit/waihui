@@ -57,6 +57,7 @@ def _broker_brief(b: Broker | None) -> dict | None:
         "logo_url": b.logo_url or "",
         "website": b.website or "",
         "access_modes": b.access_modes or [],
+        "is_partner": bool(b.is_partner),
     }
 
 
@@ -87,6 +88,8 @@ def _signal_out(s: SignalSource, broker: Broker | None, unlocked: bool = True) -
         "status": s.status,
         "broker_id": s.broker_id,
         "broker": _broker_brief(broker),
+        # 采集开放、跟单收口：False = 非合作券商信号，仅业绩展示，跟单入口换成合作券商引导
+        "followable": bool(broker is not None and broker.is_partner),
         "master_account": s.master_account or "",
         "pamm_url": (s.pamm_url or "") if unlocked else "",
         "logo_url": s.logo_url or "",

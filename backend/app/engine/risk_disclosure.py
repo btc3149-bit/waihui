@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from ..models import RiskDisclosureAck, User
 from .platform_settings import setting_bool
 
-DISCLOSURE_VERSION = "v1"
+DISCLOSURE_VERSION = "v2"
 DISCLOSURE_TITLE = "信号广场风险揭示书"
 DISCLOSURE_SECTIONS: tuple[str, ...] = (
     "本平台仅提供信号（策略）信息展示与分发，不代客理财、不代客下单、不接触或托管任何资金，"
@@ -27,6 +27,9 @@ DISCLOSURE_SECTIONS: tuple[str, ...] = (
     "可能存在滞后、误差或错误，未经平台审计。",
     "跟单交易可能导致本金全部损失；杠杆交易风险更高。请自行评估自身风险承受能力，并承担全部交易结果。",
     "平台不承诺任何收益，不对跟单亏损承担赔付责任；如发现违规宣传（保本、稳赚、荐股、代客理财等），请立即举报。",
+    "信号源业绩可能来自不同数据来源（合作券商结算流水、非合作券商账户只读采集、作者导入的历史对账单）。"
+    "导入与采集业绩未经平台逐一核验，不构成平台认证；非合作券商环境下产生的业绩与实际跟单执行环境可能存在差异，"
+    "跟单请以平台合作券商的实时对账数据为准。",
 )
 
 # `_signal_out` 里 stats 子字典的键（锁定态逐项置 None）

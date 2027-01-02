@@ -374,6 +374,8 @@ class Broker(Base):
     logo_url: Mapped[str] = mapped_column(String(500), default="")
     website: Mapped[str] = mapped_column(String(300), default="")
     access_modes: Mapped[list] = mapped_column(JSON, default=list)  # mt5 | pamm_api | csv | manual
+    # 合作券商：True = 分成/跟单变现口径只认这些券商的流水；False = 仅业绩采集展示（采集开放、跟单收口）
+    is_partner: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(16), default="enabled")  # enabled | disabled
     description: Mapped[str] = mapped_column(Text, default="")
     sort_order: Mapped[int] = mapped_column(Integer, default=0)

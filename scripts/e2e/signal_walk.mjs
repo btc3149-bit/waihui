@@ -472,7 +472,7 @@ await p.locator('.el-tabs__item:has-text("风险揭示留痕")').click()
 await sleep(900)
 await p.waitForLoadState('networkidle').catch(() => {})
 const ackTxt = await p.locator('.el-tab-pane:visible').innerText()
-rec('I3 风险揭示留痕页有 m1 签署记录（版本 v1）', ackTxt.includes('v1') && (ackTxt.includes('e2e_m1') || ackTxt.includes('张三')), ackTxt.replace(/\s+/g, ' ').slice(0, 160))
+rec('I3 风险揭示留痕页有 m1 签署记录（版本 v2）', ackTxt.includes('v2') && (ackTxt.includes('e2e_m1') || ackTxt.includes('张三')), ackTxt.replace(/\s+/g, ' ').slice(0, 160))
 await shot(p, 'admin-acks')
 
 // ============================================================

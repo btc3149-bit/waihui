@@ -44,6 +44,16 @@
 - 全局报表：`GET /api/v1/platform/reports/overview?period=YYYY-MM`；前端 `/admin/reports`。
 - 测试：`cd backend && DATABASE_URL=.../forex_test python -m pytest -q`（170 项，含 RLS 6 项、三期 6 项、四期 9 项、审计修复回归 19 项、密码管理 17 项、打磨回归 13 项、上线加固 9 项、接入目录 3 项、信号源 3 项、信号源业绩 2 项、信号源分成 3 项、接入实例 3 项、信号源 RLS 写策略 8 项、会员自助上架 5 项、会员上架审核 7 项、信号广场 v1 6 项、信号广场治理 6 项、风险揭示与分成上限 5 项）。
 
+## 多券商接入约定（采集开放、跟单收口，2027-01-02 拍板）
+
+- 拍板稿：`docs/信号源-多券商接入-采集开放跟单收口-方案.md`（三口径：收入公式不变、比例不分档、榜单与分成解耦）。
+- `Broker.is_partner`（默认 False）：合作券商才参与跟单分成；首批三家（ecmarkets/dooprime/zfx）为合作券商，新登记券商默认「仅业绩采集」。生产库已 ALTER 加列（后续新环境靠 create_all）。
+- `generate_signal_shares` 跳过非合作券商（未结算行清理；is_partner 改回 true 后重新生成）；月结同步遵守。
+- 目录投影：`_broker_brief` 带 `is_partner`；`_signal_out` 带 `followable`（绑定券商 is_partner）。前端：超管目录页合作/仅采集标记、广场「仅业绩展示」徽章、详情页非合作券商警示条 + PAMM 跟单按钮收口。
+- 揭示书 `DISCLOSURE_VERSION="v2"`：增补第 6 条（业绩来源差异 / 导入采集业绩不构成平台认证 / 跟单以合作券商实时对账为准）；改文本必须升版本。
+- 合规红线不做：按导入量收费、券商开户返佣、托管对赌；订阅费进法务意见书清单暂不做。
+- P1 待办：历史导入认证通道（`signal_import_statements`：SHA256 留证 + 核验状态机 + 三档徽章 + 新秀榜豁免）。
+
 ## 四期约定（运营加固）
 
 - 打款异常报警：`app/payouts/anomaly.py`（纯函数 + 落旗标）。`POST /payouts/batches` 响应带 `anomalies`；`kind = payout_concentration / payout_address_reuse / payout_amount_spike`；**只建 RiskFlag，不置 suspect**（不影响活跃直推/门控）。阈值 `PAYOUT_CONCENTRATION_RATIO`(0.5)、`PAYOUT_SPIKE_MULTIPLE`(3)。`POST /platform/risk/scan` 会全量扫历史批次。

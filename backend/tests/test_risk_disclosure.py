@@ -66,7 +66,7 @@ def test_unacked_member_sees_catalog_only(client):
     assert client.get("/api/v1/my/risk-disclosure", headers=ha).status_code == 403
 
     st = client.get("/api/v1/my/risk-disclosure", headers=hm).json()
-    assert st["version"] == "v1" and st["acked"] is False and st["required"] is True
+    assert st["version"] == "v2" and st["acked"] is False and st["required"] is True
     assert st["acked_at"] is None and st["acked_version"] == ""
     assert len(st["sections"]) >= 4 and any("不代客理财" in x for x in st["sections"])
 
@@ -94,19 +94,19 @@ def test_unacked_member_sees_catalog_only(client):
 def test_ack_unlocks_and_is_audited(client):
     ha, hl, hm, b, ta, sig = _setup(client, "rdack")
     # 旧版本 → 409（提示重新阅读）
-    r = client.post("/api/v1/my/risk-disclosure/ack", json={"version": "v0"}, headers=hm)
+    r = client.post("/api/v1/my/risk-disclosure/ack", json={"version": "v1"}, headers=hm)
     assert r.status_code == 409 and "重新阅读" in r.json()["detail"]
 
-    r = client.post("/api/v1/my/risk-disclosure/ack", json={"version": "v1"}, headers=hm)
+    r = client.post("/api/v1/my/risk-disclosure/ack", json={"version": "v2"}, headers=hm)
     assert r.status_code == 200, r.text
     first = r.json()
-    assert first["acked"] is True and first["version"] == "v1" and first["acked_at"]
+    assert first["acked"] is True and first["version"] == "v2" and first["acked_at"]
     # 幂等：重复勾选不覆盖首次留痕
-    again = client.post("/api/v1/my/risk-disclosure/ack", json={"version": "v1"}, headers=hm).json()
+    again = client.post("/api/v1/my/risk-disclosure/ack", json={"version": "v2"}, headers=hm).json()
     assert again["acked_at"] == first["acked_at"]
 
     st = client.get("/api/v1/my/risk-disclosure", headers=hm).json()
-    assert st["acked"] is True and st["acked_version"] == "v1" and st["acked_at"] == first["acked_at"]
+    assert st["acked"] is True and st["acked_version"] == "v2" and st["acked_at"] == first["acked_at"]
 
     # 勾选后业绩数字 / 净值曲线 / PAMM 链接放开
     d = client.get(f"/api/v1/catalog/signals/{sig['id']}", headers=hm).json()
@@ -116,7 +116,7 @@ def test_ack_unlocks_and_is_audited(client):
     # 留痕可查（超管）：user + 版本 + 时间 + IP
     acks = client.get("/api/v1/platform/risk-disclosure-acks", headers=ha).json()
     mine = [a for a in acks if a["username"] == "rdack_m1"]
-    assert len(mine) == 1 and mine[0]["version"] == "v1" and mine[0]["tenant_id"] == ta["id"]
+    assert len(mine) == 1 and mine[0]["version"] == "v2" and mine[0]["tenant_id"] == ta["id"]
     assert mine[0]["created_at"] and "ip" in mine[0]
     assert client.get(f"/api/v1/platform/risk-disclosure-acks?user_id={mine[0]['user_id']}", headers=ha).json()
     # 会员不能查留痕清单

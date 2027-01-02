@@ -50,6 +50,11 @@
                   <span v-else class="muted">—</span>
                 </template>
               </el-table-column>
+              <el-table-column label="合作" width="90">
+                <template #default="{ row }">
+                  <span class="chip" :class="row.is_partner ? 'is-ok' : 'is-info'">{{ row.is_partner ? '合作券商' : '仅采集' }}</span>
+                </template>
+              </el-table-column>
               <el-table-column label="官网" min-width="140">
                 <template #default="{ row }">
                   <a
@@ -325,6 +330,15 @@
                 <el-checkbox v-for="(label, key) in MODE_LABEL" :key="key" :value="key">{{ label }}</el-checkbox>
               </el-checkbox-group>
             </el-form-item>
+            <el-form-item label="合作券商">
+              <el-radio-group v-model="bForm.is_partner">
+                <el-radio :value="true">合作券商</el-radio>
+                <el-radio :value="false">仅业绩采集</el-radio>
+              </el-radio-group>
+              <div class="muted" style="font-size: 12px; line-height: 1.5; margin-top: 4px">
+                仅合作券商的流水参与跟单分成；非合作券商信号只做业绩采集展示（采集开放、跟单收口）。
+              </div>
+            </el-form-item>
             <div class="form-grid">
               <el-form-item label="排序">
                 <el-input-number v-model="bForm.sort_order" :min="-9999" :max="9999" controls-position="right" />
@@ -575,7 +589,7 @@ const connForm = reactive({
 })
 
 const bForm = reactive({
-  id: null, name: '', code: '', logo_url: '', website: '', access_modes: [], status: 'enabled', description: '', sort_order: 0,
+  id: null, name: '', code: '', logo_url: '', website: '', access_modes: [], is_partner: false, status: 'enabled', description: '', sort_order: 0,
 })
 const eForm = reactive({
   id: null, name: '', code: '', logo_url: '', website: '', payout_chains: [], status: 'enabled', description: '', sort_order: 0,
@@ -743,8 +757,8 @@ async function removeConn(row) {
 
 function openBroker(row) {
   Object.assign(bForm, row
-    ? { id: row.id, name: row.name, code: row.code, logo_url: row.logo_url, website: row.website, access_modes: [...row.access_modes], status: row.status, description: row.description, sort_order: row.sort_order }
-    : { id: null, name: '', code: '', logo_url: '', website: '', access_modes: ['mt5'], status: 'enabled', description: '', sort_order: 0 })
+    ? { id: row.id, name: row.name, code: row.code, logo_url: row.logo_url, website: row.website, access_modes: [...row.access_modes], is_partner: !!row.is_partner, status: row.status, description: row.description, sort_order: row.sort_order }
+    : { id: null, name: '', code: '', logo_url: '', website: '', access_modes: ['mt5'], is_partner: false, status: 'enabled', description: '', sort_order: 0 })
   bDlg.value = true
 }
 
@@ -755,7 +769,7 @@ async function saveBroker() {
   }
   const payload = {
     name: bForm.name.trim(), code: bForm.code.trim(), logo_url: bForm.logo_url.trim(), website: bForm.website.trim(),
-    access_modes: bForm.access_modes, status: bForm.status, description: bForm.description, sort_order: bForm.sort_order || 0,
+    access_modes: bForm.access_modes, is_partner: !!bForm.is_partner, status: bForm.status, description: bForm.description, sort_order: bForm.sort_order || 0,
   }
   saving.value = true
   try {

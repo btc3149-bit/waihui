@@ -12,7 +12,8 @@ from .conftest import admin_headers, create_member, create_tenant, login
 
 PERIOD = "2026-01"
 PERIOD2 = "2026-02"
-BROKER = {"name": "EC Markets", "code": "ecmarkets", "website": "https://www.ecmarkets.com", "access_modes": ["mt5", "csv"]}
+BROKER = {"name": "EC Markets", "code": "ecmarkets", "website": "https://www.ecmarkets.com", "access_modes": ["mt5", "csv"], "is_partner": True}
+BROKER_NONPARTNER = {"name": "任意券商 OnlyRead", "code": "onlyread", "website": "", "access_modes": ["mt5"], "is_partner": False}
 
 
 def _d(x) -> Decimal:
@@ -199,3 +200,38 @@ def test_signal_shares_table_rls_readonly_for_app_role(client):
         db.rollback()
     finally:
         db.close()
+
+
+def test_signal_share_skips_non_partner_broker(client):
+    """采集开放、跟单收口：非合作券商（is_partner=False）信号可上架展示业绩，但分成台账不生成。"""
+    ha = admin_headers(client)
+    bp = client.post("/api/v1/platform/brokers", json=BROKER, headers=ha).json()
+    bn = client.post("/api/v1/platform/brokers", json=BROKER_NONPARTNER, headers=ha).json()
+    assert bp["is_partner"] is True and bn["is_partner"] is False
+    create_tenant(client, ha, "sh-np", "sh_np_leader")
+    hl = login(client, "sh_np_leader", "leader-pass1")
+    create_member(client, hl, "sh_np_m1")
+    _import(client, hl, PERIOD, "任意券商 OnlyRead", "M-NP1", [("890001", "sh_np_m1", "800", "160")])
+
+    snp = client.post("/api/v1/platform/signals", json=_signal("np-only", bn["id"], "M-NP1", "25"), headers=ha)
+    assert snp.status_code == 200, snp.text
+    snp = snp.json()
+    # 目录投影：非合作券商 → followable=False（业绩是否已有聚合不在此断言，见 test_signal_stats）
+    detail = client.get(f"/api/v1/catalog/signals/{snp['id']}", headers=hl).json()
+    assert detail["followable"] is False and detail["broker"]["is_partner"] is False
+
+    # 分成台账不生成；月结也不生成
+    assert client.post("/api/v1/platform/signal-shares/generate", json={"period": PERIOD}, headers=ha).json() == []
+    out = client.post(f"/api/v1/platform/periods/{PERIOD}/close", headers=ha).json()
+    assert out.get("signal_shares") == []
+    # 合作券商对照：同样口径生成正常
+    _import(client, hl, PERIOD, "EC Markets", "M-P1", [("890002", "sh_np_m1", "600", "120")])
+    sp = client.post("/api/v1/platform/signals", json=_signal("np-partner", bp["id"], "M-P1", "25"), headers=ha)
+    assert sp.status_code == 200
+    rows = client.post("/api/v1/platform/signal-shares/generate", json={"period": PERIOD}, headers=ha).json()
+    assert len(rows) == 1 and rows[0]["signal_code"] == "np-partner"
+    assert _d(rows[0]["share_amount"]) == Decimal("30")
+    # 券商改回合作 → 未结算行重新生成（is_partner 变更即时生效）
+    assert client.patch(f"/api/v1/platform/brokers/{bn['id']}", json={"is_partner": True}, headers=ha).status_code == 200
+    rows = client.post("/api/v1/platform/signal-shares/generate", json={"period": PERIOD}, headers=ha).json()
+    assert {r["signal_code"] for r in rows} == {"np-partner", "np-only"}

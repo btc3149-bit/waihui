@@ -24,6 +24,7 @@
               <span class="chip" :class="statusChip(s.status)">{{ STATUS_LABEL[s.status] || s.status }}</span>
               <span class="chip" :class="riskChip(s.risk_level)">{{ RISK_LABEL[s.risk_level] || s.risk_level }}</span>
               <span v-if="s.broker" class="chip">{{ s.broker.name }}</span>
+              <span v-if="s.broker" class="chip" :class="s.followable ? 'is-ok' : 'is-info'">{{ s.followable ? '合作券商 · 可跟单' : '仅业绩展示' }}</span>
               <span v-for="t in s.tags || []" :key="t" class="chip">{{ t }}</span>
             </div>
             <p class="page-desc">{{ s.summary || '—' }}</p>
@@ -33,7 +34,7 @@
           <el-button @click="goBack">返回</el-button>
           <el-button v-if="canInteract" plain @click="openReport">举报</el-button>
           <a
-            v-if="s.pamm_url"
+            v-if="s.pamm_url && s.followable"
             class="pamm-link"
             :href="s.pamm_url"
             target="_blank"
@@ -45,6 +46,18 @@
           </a>
         </div>
       </div>
+
+      <el-alert
+        v-if="!s.stats_locked && s.followable === false"
+        type="info"
+        :closable="false"
+        show-icon
+        class="lock-alert"
+      >
+        <template #title>
+          <span>该信号业绩来自非合作券商（{{ s.broker?.name || '—' }}），仅作业绩展示；跟单执行与收益分成需在平台合作券商环境下进行，可联系平台了解合作券商开户事宜。</span>
+        </template>
+      </el-alert>
 
       <el-alert v-if="s.stats_locked" type="warning" :closable="false" show-icon class="lock-alert">
         <template #title>

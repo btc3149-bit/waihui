@@ -113,6 +113,9 @@ def generate_signal_shares(db: Session, period: str) -> list[dict]:
         broker = db.get(Broker, sig.broker_id)
         if broker is None:
             continue
+        # 采集开放、跟单收口：分成口径只认合作券商流水；非合作券商信号仅业绩展示
+        if not broker.is_partner:
+            continue
         master = (sig.master_account or "").strip()
         if not master:
             continue

@@ -105,6 +105,7 @@
               <div class="sig-tags">
                 <span class="chip" :class="riskChip(s.risk_level)">{{ RISK_LABEL[s.risk_level] || s.risk_level }}</span>
                 <span v-if="s.broker" class="chip">{{ s.broker.name }}</span>
+                <span v-if="s.broker && s.followable === false" class="chip is-info">仅业绩展示</span>
                 <span v-if="s.strategy_type" class="chip">{{ s.strategy_type }}</span>
                 <span v-if="s.verification_level && s.verification_level !== 'L0'" class="chip is-brand">
                   {{ s.verification_level }}

@@ -237,6 +237,7 @@ class BrokerIn(BaseModel):
     logo_url: str = Field(default="", max_length=500)
     website: str = Field(default="", max_length=300)
     access_modes: list[str] = Field(default_factory=list, max_length=8)
+    is_partner: bool = False
     status: Literal["enabled", "disabled"] = "enabled"
     description: str = Field(default="", max_length=2000)
     sort_order: int = Field(default=0, ge=-100000, le=100000)
@@ -266,6 +267,7 @@ class BrokerPatch(BaseModel):
     logo_url: str | None = Field(default=None, max_length=500)
     website: str | None = Field(default=None, max_length=300)
     access_modes: list[str] | None = Field(default=None, max_length=8)
+    is_partner: bool | None = None
     status: Literal["enabled", "disabled"] | None = None
     description: str | None = Field(default=None, max_length=2000)
     sort_order: int | None = Field(default=None, ge=-100000, le=100000)

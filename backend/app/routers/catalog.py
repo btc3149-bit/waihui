@@ -26,6 +26,7 @@ def _broker_out(b: Broker) -> dict:
         "logo_url": b.logo_url or "",
         "website": b.website or "",
         "access_modes": b.access_modes or [],
+        "is_partner": bool(b.is_partner),
         "status": b.status,
         "description": b.description or "",
         "sort_order": b.sort_order,
