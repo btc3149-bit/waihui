@@ -3,11 +3,27 @@
 //       广场锁定态 → 风险揭示书签署 → 解锁 / 榜单 / 规则 / 详情 / 评价区 / 举报 / 举报处置 /
 //       团队长团队信号只读页 / 暂停-恢复-下架
 import fs from 'node:fs'
+import path from 'node:path'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 
-const PW_NODE_MODULES = process.env.PW_NODE_MODULES || 'C:/Users/76953/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/'
-const require = createRequire(PW_NODE_MODULES)
-const { chromium } = require('playwright')
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+
+// playwright 是 scripts/e2e/package.json 的 devDependency（npm ci 后从本地 node_modules 解析）；
+// 仍保留 PW_NODE_MODULES 覆盖口子，方便没装依赖时指到外部 node_modules。
+function loadPlaywright() {
+  try {
+    return createRequire(path.join(HERE, 'package.json'))('playwright')
+  } catch (e) {
+    const override = process.env.PW_NODE_MODULES
+    if (!override) {
+      throw new Error('playwright 未安装：先在 scripts/e2e 执行 npm ci，或设置 PW_NODE_MODULES（' + e.message + '）')
+    }
+    return createRequire(path.join(override, 'noop.js'))('playwright')
+  }
+}
+
+const { chromium } = loadPlaywright()
 
 const SITE = process.env.E2E_SITE || "http://127.0.0.1:8010"
 const PASS = {
@@ -16,7 +32,7 @@ const PASS = {
   m2: 'member-pass1',
   leader: 'leader-pass1',
 }
-const SHOTS = process.env.E2E_SHOTS || 'C:/Users/76953/.capy/work/e2e-signal/shots'
+const SHOTS = process.env.E2E_SHOTS || path.join(HERE, '.out', 'shots')
 fs.mkdirSync(SHOTS, { recursive: true })
 
 const results = []

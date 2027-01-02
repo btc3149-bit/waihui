@@ -16,11 +16,13 @@ for _k in list(os.environ):
     if "proxy" in _k.lower():
         os.environ.pop(_k, None)
 
-ENV = {}
-for line in (BACKEND / ".env").read_text(encoding="utf-8").splitlines():
-    if "=" in line and not line.strip().startswith("#"):
-        k, v = line.split("=", 1)
-        ENV[k.strip()] = v.strip()
+ENV = dict(os.environ)
+_env_file = BACKEND / ".env"
+if _env_file.exists():  # CI 里没有 .env，全部走环境变量
+    for line in _env_file.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.strip().startswith("#"):
+            k, v = line.split("=", 1)
+            ENV.setdefault(k.strip(), v.strip())
 
 
 def call(path, method="GET", payload=None, token=None):

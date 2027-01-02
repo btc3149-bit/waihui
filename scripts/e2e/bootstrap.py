@@ -31,10 +31,12 @@ for _k in list(os.environ):
         os.environ.pop(_k, None)
 
 env = dict(os.environ)
-for line in (BACKEND / ".env").read_text(encoding="utf-8").splitlines():
-    if "=" in line and not line.strip().startswith("#"):
-        k, v = line.split("=", 1)
-        env.setdefault(k.strip(), v.strip())
+env_file = BACKEND / ".env"
+if env_file.exists():  # CI 里没有 .env，全部走环境变量
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.strip().startswith("#"):
+            k, v = line.split("=", 1)
+            env.setdefault(k.strip(), v.strip())
 
 
 def swap(url: str) -> str:

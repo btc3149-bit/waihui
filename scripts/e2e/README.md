@@ -1,33 +1,58 @@
 # 浏览器端到端走查（会员自助上架信号）
 
 隔离库 + 本机 uvicorn + Playwright 无头 Chromium，逐页真实点击；**不碰生产库**。
+CI 已接入：`.github/workflows/ci.yml` 的 `e2e` job（push / PR 都跑，报告与截图作为 artifact）。
 
 ## 前置
 
-- `forex-pg` 容器在跑（隔离库会在同一个 PG 实例上新建 `forex_ui_e2e_sig`，用完删）。
-- `frontend/dist` 是最新构建（`cd frontend && npm run build`）。
-- 本机有 Playwright（当前机器从 npm 缓存复用：`PW_NODE_MODULES` 默认
-  `C:/Users/76953/AppData/Local/npm-cache/_npx/e41f203b7505f1fb/node_modules/`，版本 1.65.1；
-  换机器装 `npm i -g playwright` 后把 `PW_NODE_MODULES` 指到它的 node_modules）。
-- Python 3.12（`/c/Users/76953/AppData/Local/Programs/Python/Python312/python`）。
-- 代理环境变量会拦 127.0.0.1，脚本自己已清 proxy；跑 node 前建议 `env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY`。
-
-## 步骤
+- `forex-pg` 容器在跑（本机；隔离库 `forex_ui_e2e_sig` 会在同一个 PG 实例上新建，跑完可留可删）。
+- `frontend/dist` 是最新构建（`cd frontend && npm run build`；CI 里 e2e job 自己构建）。
+- Python 3.12（含 `backend/requirements.txt`，用 `psycopg2` 直接 DROP/CREATE 隔离库，不再依赖 docker 命令）。
+- Node 20+；Playwright 是 `scripts/e2e/package.json` 的 devDependency（1.65.1）：
 
 ```bash
-# 1) 起 e2e 后端（归属隔离库，前台运行；另开一个终端）
-python scripts/e2e/serve.py
-
-# 2) 建库 + RLS + seed + 基础数据（租户/团队长/两个会员/券商接入实例）
-python scripts/e2e/reset.py
-
-# 3) 跑走查（超管口令从 backend/.env 的 ADMIN_PASSWORD 传入，不落盘）
-E2E_ADMIN_PASS="$(grep '^ADMIN_PASSWORD=' backend/.env | cut -d= -f2-)" \
-E2E_SHOTS="C:/Users/76953/.capy/work/e2e-signal/shots-repo" \
-  node scripts/e2e/signal_walk.mjs
+cd scripts/e2e && npm ci && npx playwright install chromium
 ```
 
-输出：`$E2E_SHOTS/report.json`（55 步逐条结果 + pageErrors / net500 / consoleErrors）与 `*.png` 截图。
+（`PW_NODE_MODULES` 仍可覆盖到外部 node_modules，兼容老机器。）
+
+## 一键跑（本机与 CI 同一入口）
+
+```bash
+# 仓库根；ADMIN_PASSWORD 会被自动用作走查口令（也可显式传 E2E_ADMIN_PASS）
+env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+  python scripts/e2e/run.py
+```
+
+`run.py` 的顺序：`reset.py --no-fixtures`（DROP/CREATE 隔离库 + 建表 + seed + seed_catalog + RLS 迁移）
+→ 起 `serve.py`（8010，托管 `frontend/dist`）→ 等 `/health` → `fixtures.py`（真实 HTTP API 造租户/团队长/两个会员/接入实例）
+→ `node signal_walk.mjs` 走查 → 收尾停服务。退出码：有 FAIL 步骤 / pageError / 5xx 非 0。
+
+产物在 `scripts/e2e/.out/`（已 gitignore）：`shots/report.json`（55 步逐条结果 + pageErrors / net500 / consoleErrors）与 `*.png` 截图、`serve.log`。
+
+环境变量：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `E2E_DB` | `forex_ui_e2e_sig` | 隔离库名（DROP/CREATE 只作用在它身上） |
+| `E2E_PORT` | `8010` | e2e 服务端口 |
+| `E2E_SITE` | `http://127.0.0.1:8010` | 走查目标 |
+| `E2E_SHOTS` | `scripts/e2e/.out/shots` | 截图/报告目录 |
+| `E2E_ADMIN_PASS` | 取 `ADMIN_PASSWORD` | 超管口令（不落盘） |
+| `E2E_SKIP_RESET=1` | — | 复用已建好的隔离库，只起服务跑走查 |
+
+## 分步跑（排查时用）
+
+```bash
+# 1) 建库 + RLS + seed（不需要服务在跑）
+python scripts/e2e/reset.py --no-fixtures      # 或直接 reset.py（需先起服务，连 fixtures 一起跑）
+# 2) 起 e2e 后端（前台；另开终端）
+python scripts/e2e/serve.py
+# 3) 造基础数据
+python scripts/e2e/fixtures.py
+# 4) 走查
+cd scripts/e2e && E2E_ADMIN_PASS="$(grep '^ADMIN_PASSWORD=' ../../backend/.env | cut -d= -f2-)" node signal_walk.mjs
+```
 
 ## 覆盖（55 步）
 
@@ -45,10 +70,17 @@ E2E_SHOTS="C:/Users/76953/.capy/work/e2e-signal/shots-repo" \
 | J | 团队长「团队信号」只读页（有本租户会员信号、无编辑/审核按钮、表格无分成列）；团队长广场也是锁定态 |
 | K | 作者下架 → 状态已下线 → 广场不再展示 |
 
+## CI
+
+`.github/workflows/ci.yml` → `e2e` job：postgres:15 服务 + Python 3.12 + Node 20 + 构建 `frontend`
++ `scripts/e2e` `npm ci` + `npx playwright install --with-deps chromium` + `python scripts/e2e/run.py`；
+`always()` 上传 `scripts/e2e/.out/`（`e2e-report`，保留 7 天）。CI 无 `backend/.env`，全部走 job env
+（`DATABASE_URL` / `DATABASE_APP_URL` / `FOREX_APP_PASSWORD` / `ADMIN_PASSWORD` …，脚本已改成 `.env` 可选）。
+
 ## 清理
 
 ```bash
 docker exec forex-pg psql -U forex -d postgres -c 'DROP DATABASE IF EXISTS forex_ui_e2e_sig WITH (FORCE)'
 ```
 
-（记得停掉 `serve.py`；生产库 `forex` 全程只读，走查前后行数可复核。）
+（生产库 `forex` 全程只读，走查前后行数可复核。）
