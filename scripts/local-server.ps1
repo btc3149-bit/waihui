@@ -108,10 +108,26 @@ function Invoke-Build {
   }
 }
 
+function Repair-ProcessEnv {
+  # Git Bash 等宿主注入的环境块里可能出现大小写重复的键（如 PATH 与 Path 并存），
+  # PowerShell 5.1 的 Start-Process 复制环境时会对重复键抛「字典中的关键字已添加」。
+  # 这里把重复键合并成一个（保留首个键名里的值），只影响本进程，不落盘。
+  $vars = [Environment]::GetEnvironmentVariables('Process')
+  $dups = $vars.Keys | Group-Object { $_.ToUpperInvariant() } | Where-Object { $_.Count -gt 1 }
+  foreach ($g in @($dups)) {
+    $names = @($g.Group)
+    $val = [string]$vars[$names[0]]
+    foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
+    [Environment]::SetEnvironmentVariable($names[0], $val, 'Process')
+    Write-Host "[local-server] repaired duplicated env key: $($names -join ' / ')"
+  }
+}
+
 function Start-Server {
   if (-not (Test-Path $EnvFile)) {
     throw "backend\.env not found at $EnvFile. Copy backend\.env.example to backend\.env and fill in DATABASE_URL / JWT_SECRET / ADMIN_PASSWORD / PAYOUT_ENC_KEY first."
   }
+  Repair-ProcessEnv
   if ($Build -or -not (Test-Path $DistIndex)) {
     Invoke-Build
   }
