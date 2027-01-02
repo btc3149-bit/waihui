@@ -26,7 +26,7 @@
 - `backend/app/` 应用代码
 - `backend/migrations/` SQL 迁移（RLS）
 - `backend/tests/` 测试（170 项）
-- `scripts/` 备份/恢复脚本（backup.sh / restore.sh / local-backup.ps1）；部署说明在 `docs/部署文档.md`；上线检查清单 `docs/上线检查清单.md`
+- `scripts/` 备份/恢复脚本（backup.sh / restore.sh / local-backup.ps1）与 `scripts/e2e/` 浏览器端到端走查脚手架（隔离库 + Playwright）；部署说明在 `docs/部署文档.md`；上线检查清单 `docs/上线检查清单.md`
 - `frontend/` 前端（Vue3 + Element Plus + Vite；三端按角色切换）
 - `connector/` MT5 只读 connector（Windows VPS 专用；解析器与推送客户端跨平台可测）
 - `wallet_signer/` 热钱包本地签名器（团队长本机运行；私钥只从环境变量/终端读，永不进服务器、不进文件）
@@ -126,6 +126,7 @@
   - 接口：`GET /my/risk-disclosure`（版本/条款/`acked`/`acked_at`/`required`）、`POST /my/risk-disclosure/ack {version}`（版本不符 409；幂等，保留首次时间与 IP；审计 `risk_disclosure.ack`）、`GET /platform/risk-disclosure-acks`（超管，`tenant_id/user_id/version` 过滤，合规取证）。
   - 分成上限（§8 第 6 项）：超管 PATCH 会员信号 `platform_share_pct` 超过 `member_signal.max_share_pct` → 422；平台自营信号不受限。
   - **生产库状态（2027-01-01 P1 第六批）**：`forex` 已 `create_all` + `python -m app.migrate_rls` → **33 表 / 31 RLS / 39 策略**；`signal_sources` P1 12 列齐全；实测 forex_app 角色（`current_user=forex_app`）可 SELECT、`UPDATE signal_reviews` 报 permission denied；迁移前备份 `backups/forex-20270101-162557.dump.enc`。
+- **浏览器 E2E 回归（P1 第七批）**：`scripts/e2e/`（`serve.py` 隔离库 uvicorn 8010 / `reset.py` 重建隔离库 + fixture / `signal_walk.mjs` Playwright 走查 55 步 / `README.md`）；只对隔离库 `forex_ui_e2e_sig`，用完 DROP，生产 `forex` 全程只读；实测 55/55 通过、0 pageError、0 5xx、控制台仅 1 条预期 400（未实名提交）。
 - 前端（P1 第五批，`frontend/src`）：
   - **风险揭示全屏页** `/risk-disclosure`（`RiskDisclosure.vue`，不进侧栏布局；未 `acked` 时勾选后 `POST /my/risk-disclosure/ack`，带 `?redirect=` 回原页）。广场/详情未签时显示 `.lock-bar` 提示 + `stats_locked` 锁定态。
   - **广场** `/tenant/signals`、`/member/signals`（`SignalSquare.vue`）：三个页签「全部信号 / 榜单 / 规则」；列表走 `paged=true` 服务端分页（`size=12`）+ 券商/风险/状态/验证等级/排序/关键词筛选；榜单切 `board=score|return|drawdown|new|profit`；规则页渲染 `thresholds/score_weights/verification_levels/disclaimer`。
