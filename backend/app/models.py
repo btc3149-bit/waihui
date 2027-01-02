@@ -1,10 +1,11 @@
 """数据模型。所有业务表从第一天带 tenant_id，租户间绝对隔离。"""
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    Date,
     DateTime,
     ForeignKey,
     Integer,
@@ -650,6 +651,32 @@ class SignalImportStatement(Base):
     reject_reason: Mapped[str] = mapped_column(String(500), default="")
     verified_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SignalEvent(Base):
+    """信号曝光/转化事件（P2-1 漏斗埋点）：append-only，只增不改不删。
+
+    - 事件类型：square_view（广场卡片曝光）/ detail_view（详情页访问）/
+      follow_click（PAMM 跟单按钮点击）/ cooperation_contact（非合作信号「合作开户咨询」点击）；
+    - 去重：同 (signal_source_id, event_type, session_hash, day) 唯一索引，服务端幂等（撞索引静默吞掉）；
+    - session_hash = sha256(前端会话随机 id)[:16]，原始标识不落库；
+    - super_admin 的上报不记录（漏斗口径只算真实租户用户）；
+    - RLS：forex_app 仅 SELECT + INSERT（REVOKE UPDATE/DELETE，迁移 §10）。
+    """
+
+    __tablename__ = "signal_events"
+    __table_args__ = (
+        UniqueConstraint("signal_source_id", "event_type", "session_hash", "day", name="uq_signal_event_dedup"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenants.id"), nullable=True, index=True)
+    signal_source_id: Mapped[int] = mapped_column(ForeignKey("signal_sources.id"), nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    session_hash: Mapped[str] = mapped_column(String(16), nullable=False)
+    day: Mapped[date] = mapped_column(Date, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

@@ -685,6 +685,20 @@ class PlatformSettingIn(BaseModel):
     note: str = Field(default="", max_length=200)
 
 
+class SignalEventItemIn(BaseModel):
+    """漏斗埋点单条事件。signal 必须是已上架且可发现的公开信号，非法项服务端静默跳过。"""
+
+    signal_id: int
+    event_type: Literal["square_view", "detail_view", "follow_click", "cooperation_contact"]
+
+
+class SignalEventBatchIn(BaseModel):
+    """漏斗埋点批量上报（≤50 条）。session_id 是前端会话随机 id（UUID），服务端只留 sha256 前 16 位。"""
+
+    session_id: str = Field(min_length=8, max_length=64)
+    items: list[SignalEventItemIn] = Field(min_length=1, max_length=50)
+
+
 class RiskDisclosureAckIn(BaseModel):
     """勾选风险揭示书（G3）：必须带上用户读到的版本号，旧页面提交旧版本 → 409。"""
 

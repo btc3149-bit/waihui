@@ -41,6 +41,7 @@
             :href="s.pamm_url"
             target="_blank"
             rel="noopener noreferrer"
+            @click="onFollowClick"
           >
             <el-button type="primary">
               选择该信号源（前往券商 PAMM）<AppIcon name="link" :size="14" />
@@ -57,7 +58,8 @@
         class="lock-alert"
       >
         <template #title>
-          <span>该信号业绩来自非合作券商（{{ s.broker?.name || '—' }}），仅作业绩展示；跟单执行与收益分成需在平台合作券商环境下进行，可联系平台了解合作券商开户事宜。</span>
+          <span>该信号业绩来自非合作券商（{{ s.broker?.name || '—' }}），仅作业绩展示；跟单执行与收益分成需在平台合作券商环境下进行。</span>
+          <el-button size="small" type="primary" plain class="lock-btn" @click="onCooperationContact">合作开户咨询</el-button>
         </template>
       </el-alert>
 
@@ -310,8 +312,9 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import api, { errMsg } from '../api'
+import { trackEvents } from '../tracking'
 import { auth, fmt, fmtTime } from '../store'
 import AppIcon from '../components/AppIcon.vue'
 import StatTile from '../components/StatTile.vue'
@@ -533,6 +536,8 @@ onMounted(async () => {
   loading.value = true
   try {
     s.value = (await api.get(`/catalog/signals/${route.params.id}`)).data
+    // 漏斗埋点（P2-1）：详情访问，fire-and-forget
+    trackEvents([{ signal_id: s.value.id, event_type: 'detail_view' }])
     loadRatings()
   } catch (e) {
     if (!(e && e.response && e.response.status === 404)) ElMessage.error(errMsg(e))
@@ -541,6 +546,19 @@ onMounted(async () => {
     loading.value = false
   }
 })
+
+function onFollowClick() {
+  trackEvents([{ signal_id: s.value.id, event_type: 'follow_click' }])
+}
+
+function onCooperationContact() {
+  trackEvents([{ signal_id: s.value.id, event_type: 'cooperation_contact' }])
+  ElMessageBox.alert(
+    '已记录你的合作意向。请联系你的团队长或平台客服，平台会安排合作券商（EC Markets / 德普 Doo Prime / 山海证券 ZFX）开户对接；历史业绩可作为参考材料迁移。',
+    '合作开户咨询',
+    { confirmButtonText: '知道了' },
+  ).catch(() => {})
+}
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', syncCols)

@@ -528,6 +528,26 @@ rec('K3 下架后广场不再展示该信号', !emptyTxt.includes('E2E 黄金趋
 await shot(p, 'square-after-offline')
 
 // ============================================================
+// L. 转化漏斗（P2-1）：m1 浏览产生的事件 → 全局报表漏斗有计数
+// ============================================================
+p = admin.page
+await p.goto(SITE + '/admin/reports', { waitUntil: 'domcontentloaded' })
+await p.waitForLoadState('networkidle').catch(() => {})
+await sleep(800)
+const pageTxt = await p.locator('.page').innerText()
+const funnelOk = pageTxt.includes('转化漏斗') && /详情访问/.test(pageTxt)
+rec('L1 全局报表出现「转化漏斗」区块', funnelOk, pageTxt.replace(/\s+/g, ' ').slice(0, 140))
+// 之前 m1/m2 浏览过广场与详情 → 「全部」行的详情访问列 > 0（列序：曝光/详情/跟单/意向）
+const rowsTxt = []
+for (let i = 0; i < await p.locator('.el-table__row').count(); i++) {
+  rowsTxt.push((await p.locator('.el-table__row').nth(i).innerText()).replace(/\s+/g, ' ').trim())
+}
+const totalRow = rowsTxt.find((t) => t.startsWith('全部'))
+const m = totalRow ? totalRow.match(/^全部\s+(\d+)\s+(\d+)/) : null
+rec('L2 漏斗「全部」行详情访问 > 0', !!(m && Number(m[2]) >= 1), `rows=${rowsTxt.length} dump=[${rowsTxt.join(' | ').slice(0, 220)}]`)
+await shot(p, 'admin-reports-funnel')
+
+// ============================================================
 // 收尾
 // ============================================================
 const failed = results.filter((r) => !r.ok)

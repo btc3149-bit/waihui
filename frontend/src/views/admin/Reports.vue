@@ -76,6 +76,44 @@
       </div>
     </SectionCard>
 
+    <SectionCard
+      title="信号转化漏斗（P2-1）"
+      desc="广场曝光 → 详情访问 → 跟单点击 / 合作意向；按合作/非合作券商分组，比率分母为 0 时显示 0"
+    >
+      <div class="table-wrap">
+        <el-table :data="funnelGroups" v-loading="loading" size="small" border>
+          <el-table-column prop="label" label="分组" width="140" />
+          <el-table-column label="广场曝光" width="100" align="right">
+            <template #default="{ row }"><span class="num">{{ row.events.square_view }}</span></template>
+          </el-table-column>
+          <el-table-column label="详情访问" width="100" align="right">
+            <template #default="{ row }"><span class="num">{{ row.events.detail_view }}</span></template>
+          </el-table-column>
+          <el-table-column label="跟单点击" width="100" align="right">
+            <template #default="{ row }"><span class="num">{{ row.events.follow_click }}</span></template>
+          </el-table-column>
+          <el-table-column label="合作意向" width="100" align="right">
+            <template #default="{ row }"><span class="num">{{ row.events.cooperation_contact }}</span></template>
+          </el-table-column>
+          <el-table-column label="曝光 → 详情" min-width="110" align="right">
+            <template #default="{ row }"><span class="num">{{ pct(row.rates.detail_view_per_square_view) }}</span></template>
+          </el-table-column>
+          <el-table-column label="详情 → 跟单" min-width="110" align="right">
+            <template #default="{ row }"><span class="num">{{ pct(row.rates.follow_click_per_detail_view) }}</span></template>
+          </el-table-column>
+          <el-table-column label="详情 → 合作意向" min-width="120" align="right">
+            <template #default="{ row }"><span class="num">{{ pct(row.rates.cooperation_per_detail_view) }}</span></template>
+          </el-table-column>
+          <template #empty>
+            <EmptyState title="暂无埋点数据" desc="信号广场与详情页被访问后会自动记录（超管浏览不计入）。" />
+          </template>
+        </el-table>
+      </div>
+      <p class="form-tip">
+        口径：同会话同事件同信号当日幂等去重；super_admin 浏览不计入；period 留空 = 全部累计。
+      </p>
+    </SectionCard>
+
     <SectionCard title="租户用量（计费留位）" desc="各租户当前套餐与配额占用">
       <div class="table-wrap">
         <el-table :data="usage" v-loading="loading" size="small">
@@ -125,6 +163,12 @@ import EmptyState from '../../components/EmptyState.vue'
 const period = ref('')
 const loading = ref(false)
 const usage = ref([])
+const funnel = ref(null)
+const funnelGroups = computed(() => {
+  const f = funnel.value
+  if (!f) return []
+  return [...(f.groups || []), f.totals].filter(Boolean)
+})
 const d = ref({
   tenants: { total: 0, active: 0 },
   nodes: 0,
@@ -146,12 +190,18 @@ function statusOf(key) {
   return (d.value.payouts.by_status || {})[key] || 0
 }
 
+function pct(v) {
+  if (v === null || v === undefined) return '—'
+  return `${(Number(v) * 100).toFixed(1)}%`
+}
+
 async function load() {
   loading.value = true
   try {
     const q = period.value ? `?period=${encodeURIComponent(period.value)}` : ''
     d.value = (await api.get(`/platform/reports/overview${q}`)).data
     usage.value = (await api.get('/platform/usage')).data
+    funnel.value = (await api.get(`/platform/funnels${q}`)).data
   } catch (e) {
     ElMessage.error(errMsg(e))
   } finally {
@@ -165,6 +215,13 @@ onMounted(load)
 <style scoped>
 .stat-grid {
   margin-bottom: 0;
+}
+
+.form-tip {
+  margin-top: var(--sp-2);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: var(--text-3);
 }
 
 .mono-code {

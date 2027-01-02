@@ -305,6 +305,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import api, { errMsg } from '../api'
+import { trackEvents } from '../tracking'
 import { fmt } from '../store'
 import AppIcon from '../components/AppIcon.vue'
 import SectionCard from '../components/SectionCard.vue'
@@ -359,6 +360,8 @@ async function loadAll() {
     items.value = data.items || []
     total.value = data.total || 0
     locked.value = items.value.length ? !!items.value[0].stats_locked : locked.value
+    // 漏斗埋点（P2-1）：当前页卡片曝光，fire-and-forget
+    trackEvents(items.value.map((s) => ({ signal_id: s.id, event_type: 'square_view' })))
   } catch (e) {
     ElMessage.error(errMsg(e))
   } finally {

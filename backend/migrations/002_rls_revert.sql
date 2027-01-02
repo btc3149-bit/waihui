@@ -105,3 +105,9 @@ DROP POLICY IF EXISTS signal_import_statements_isolation ON signal_import_statem
 DROP POLICY IF EXISTS signal_import_statements_member_insert ON signal_import_statements;
 ALTER TABLE signal_import_statements DISABLE ROW LEVEL SECURITY;
 GRANT UPDATE, DELETE ON signal_import_statements TO forex_app;
+
+-- 信号曝光/转化事件回滚（P2-1 漏斗埋点，2027-01）
+DROP POLICY IF EXISTS signal_events_isolation ON signal_events;
+DROP POLICY IF EXISTS signal_events_member_insert ON signal_events;
+ALTER TABLE signal_events DISABLE ROW LEVEL SECURITY;
+GRANT UPDATE, DELETE ON signal_events TO forex_app;

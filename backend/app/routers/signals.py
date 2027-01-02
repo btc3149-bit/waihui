@@ -8,6 +8,7 @@
 """
 from decimal import Decimal
 from datetime import datetime, timezone
+import hashlib
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
@@ -15,14 +16,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_admin_db
-from ..deps import audit, get_current_user, require_super_admin
+from ..deps import audit, get_current_user, get_db_with_tenant, require_super_admin
 from ..engine.platform_settings import get_setting
 from ..engine.risk_disclosure import STAT_KEYS, stats_unlocked
 from ..engine.signal_board import BOARDS, NEW_SIGNAL_DAYS, board_rules, compute_score, eligible
 from ..engine.signal_shares import generate_signal_shares, share_out
 from ..engine.signal_stats import recompute_signal_stats
-from ..models import Broker, SignalRating, SignalReview, SignalShare, SignalSource, User, utcnow
-from ..schemas import PlatformSettlementIn, SignalIn, SignalPatch, SignalReviewIn, SignalSharePatch
+from ..models import Broker, SignalEvent, SignalRating, SignalReview, SignalShare, SignalSource, User, utcnow
+from ..schemas import PlatformSettlementIn, SignalEventBatchIn, SignalIn, SignalPatch, SignalReviewIn, SignalSharePatch
 
 router = APIRouter(tags=["signals"])
 
@@ -315,6 +316,48 @@ def catalog_signals(
 
 
 # 榜单/规则路由必须在 `/catalog/signals/{signal_id}` 之前声明（否则 "leaderboard" 会被当成 id）
+
+
+@router.post("/catalog/signals/events")
+def report_signal_events(
+    body: SignalEventBatchIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db_with_tenant),
+):
+    """漏斗埋点批量上报（P2-1，前端 fire-and-forget）。
+
+    - super_admin 的浏览不计入（保持漏斗口径只算真实租户用户）；
+    - 同 (signal, event, session_hash, day) 唯一索引幂等去重，撞索引静默跳过；
+    - 信号不存在 / 未上架 / 不可发现的项静默跳过（批量不因单条非法失败）；
+    - append-only：RLS 对 forex_app 仅 SELECT+INSERT（迁移 §10）。
+    """
+    if user.role == "super_admin":
+        return {"recorded": 0}
+    session_hash = hashlib.sha256(body.session_id.encode("utf-8")).hexdigest()[:16]
+    day = utcnow().date()
+    recorded = 0
+    for it in body.items:
+        sig = db.get(SignalSource, it.signal_id)
+        if sig is None or sig.status not in PUBLIC_STATUSES or not sig.discoverable:
+            continue
+        row = SignalEvent(
+            tenant_id=user.tenant_id,
+            signal_source_id=sig.id,
+            user_id=user.id,
+            event_type=it.event_type,
+            session_hash=session_hash,
+            day=day,
+        )
+        try:
+            with db.begin_nested():
+                db.add(row)
+                db.flush()
+            recorded += 1
+        except IntegrityError:
+            # savepoint 已回滚：该条为重复事件，跳过，外层事务不受影响
+            continue
+    db.commit()
+    return {"recorded": recorded}
 
 
 @router.get("/catalog/signals/rules")

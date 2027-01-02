@@ -19,6 +19,7 @@
 `status='open'`，且没有 UPDATE 权限）。
 """
 import json
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
@@ -26,11 +27,13 @@ from sqlalchemy.orm import Session
 
 from ..database import get_admin_db
 from ..deps import assert_signal_owner, audit, get_current_user, get_db_with_tenant, require_super_admin, require_tenant_member
+from ..engine.funnel import funnel_out
 from ..engine.platform_settings import list_settings, set_setting
 from ..models import (
     Broker,
     Settlement,
     SettlementItem,
+    SignalEvent,
     SignalImportStatement,
     SignalRating,
     SignalReport,
@@ -40,7 +43,14 @@ from ..models import (
     User,
     utcnow,
 )
-from ..schemas import ImportVerifyIn, PlatformSettingIn, SignalRatingIn, SignalReportHandleIn, SignalReportIn
+from ..schemas import (
+    ImportVerifyIn,
+    PERIOD_RE,
+    PlatformSettingIn,
+    SignalRatingIn,
+    SignalReportHandleIn,
+    SignalReportIn,
+)
 from .signals import PUBLIC_STATUSES, _snapshot
 
 router = APIRouter(tags=["signal-governance"])
@@ -441,6 +451,41 @@ def _recompute_history_source(db: Session, signal_id: int) -> str:
     if sig is not None:
         sig.history_source = val
     return val
+
+
+# ============ 转户转化漏斗（P2-1） ============
+
+
+@router.get("/platform/funnels")
+def platform_funnels(
+    period: str | None = None,
+    _admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    """转户转化漏斗（超管）：square_view → detail_view → follow_click / cooperation_contact。
+
+    - `period=YYYY-MM` 按自然月过滤；留空看全部（口径与立项一致：先自然月）；
+    - 分组 = 绑定券商 is_partner（True=合作券商 / False|None=非合作或未绑券商）；
+    - super_admin 产生的浏览不计入（上报端点直接跳过）。
+    """
+    if period and not PERIOD_RE.match(period):
+        raise HTTPException(status_code=422, detail="period 格式必须为 YYYY-MM，或留空看全部")
+    q = (
+        select(SignalEvent.event_type, Broker.is_partner, func.count())
+        .select_from(SignalEvent)
+        .join(SignalSource, SignalSource.id == SignalEvent.signal_source_id)
+        .join(Broker, Broker.id == SignalSource.broker_id, isouter=True)
+        .group_by(SignalEvent.event_type, Broker.is_partner)
+    )
+    if period:
+        start = date.fromisoformat(f"{period}-01")
+        if start.month == 12:
+            end = date(start.year + 1, 1, 1)
+        else:
+            end = date(start.year, start.month + 1, 1)
+        q = q.where(SignalEvent.created_at >= start, SignalEvent.created_at < end)
+    rows = db.execute(q).all()
+    return funnel_out(period, [(t, ip, n) for t, ip, n in rows])
 
 
 @router.get("/platform/import-statements")

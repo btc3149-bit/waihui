@@ -434,3 +434,20 @@ CREATE POLICY signal_import_statements_member_insert ON signal_import_statements
     WITH CHECK (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
 REVOKE UPDATE, DELETE ON signal_import_statements FROM forex_app;
 GRANT SELECT, INSERT ON signal_import_statements TO forex_app;
+
+-- ============================================================
+-- 10. 信号曝光/转化事件（P2-1 漏斗埋点）（2027-01）
+-- ============================================================
+-- 口径：append-only 埋点：租户会话 SELECT（本租户）/ INSERT（本租户），不授 UPDATE / DELETE；
+--       super_admin 的上报端点直接跳过不落库。
+ALTER TABLE signal_events ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS signal_events_isolation ON signal_events;
+CREATE POLICY signal_events_isolation ON signal_events
+    FOR SELECT TO forex_app
+    USING (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+DROP POLICY IF EXISTS signal_events_member_insert ON signal_events;
+CREATE POLICY signal_events_member_insert ON signal_events
+    FOR INSERT TO forex_app
+    WITH CHECK (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+REVOKE UPDATE, DELETE ON signal_events FROM forex_app;
+GRANT SELECT, INSERT ON signal_events TO forex_app;
