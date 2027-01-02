@@ -106,6 +106,8 @@
                 <span class="chip" :class="riskChip(s.risk_level)">{{ RISK_LABEL[s.risk_level] || s.risk_level }}</span>
                 <span v-if="s.broker" class="chip">{{ s.broker.name }}</span>
                 <span v-if="s.broker && s.followable === false" class="chip is-info">仅业绩展示</span>
+                <span v-if="s.history_source === 'imported_verified'" class="chip is-ok">历史导入 · 已核验</span>
+                <span v-else-if="s.history_source === 'imported_unverified'" class="chip is-warn">历史导入 · 待核验</span>
                 <span v-if="s.strategy_type" class="chip">{{ s.strategy_type }}</span>
                 <span v-if="s.verification_level && s.verification_level !== 'L0'" class="chip is-brand">
                   {{ s.verification_level }}

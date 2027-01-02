@@ -4,7 +4,7 @@
       <div>
         <h1 class="page-title">信号治理</h1>
         <p class="page-desc">
-          会员上架审核、举报处置、实名审核、平台参数与风险揭示留痕（合规留证）。所有动作写审计日志。
+          会员上架审核、举报处置、实名审核、历史导入核验、平台参数与风险揭示留痕（合规留证）。所有动作写审计日志。
         </p>
       </div>
       <div class="page-actions">
@@ -270,6 +270,94 @@
         </p>
       </el-tab-pane>
 
+      <!-- ============ 历史导入核验 ============ -->
+      <el-tab-pane label="历史导入核验" name="imports">
+        <div class="period-bar">
+          <el-radio-group v-model="impStatus" @change="loadImports">
+            <el-radio-button value="pending">待核验</el-radio-button>
+            <el-radio-button value="verified">已核验</el-radio-button>
+            <el-radio-button value="rejected">已驳回</el-radio-button>
+            <el-radio-button value="all">全部</el-radio-button>
+          </el-radio-group>
+        </div>
+        <p class="form-tip tab-tip">
+          会员上传的历史对账单 CSV 留证（SHA256 + 交叉比对）。核验通过后信号源亮「历史导入 · 已核验」徽章并可豁免新秀榜周期/天数门槛；
+          驳回需给理由（作者可见）。导入业绩不参与分成。
+        </p>
+
+        <div class="table-wrap">
+          <el-table :data="imports" v-loading="impLoading" size="small" stripe>
+            <el-table-column label="信号" min-width="170">
+              <template #default="{ row }">
+                <div class="cell-col">
+                  <span class="strong">{{ row.signal_name || `#${row.signal_source_id}` }}</span>
+                  <span class="num muted">{{ row.signal_code || '' }} · 租户 {{ row.tenant_id }} · 作者 {{ row.uploader_user_id }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="文件" min-width="140">
+              <template #default="{ row }">
+                <div class="cell-col">
+                  <span class="wrap-any">{{ row.file_name }}</span>
+                  <span class="num muted">{{ (row.file_size / 1024).toFixed(1) }} KB · {{ (row.file_hash || '').slice(0, 12) }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="周期" width="150">
+              <template #default="{ row }">
+                <div class="cell-col">
+                  <span class="num">{{ row.period_start }} ~ {{ row.period_end }}</span>
+                  <span class="num muted">{{ row.month_count }} 个月 · 胜率 {{ row.win_ratio == null ? '—' : row.win_ratio + '%' }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="累计净利" width="100" align="right">
+              <template #default="{ row }"><span class="num">{{ row.total_profit }}</span></template>
+            </el-table-column>
+            <el-table-column label="防伪检测" min-width="190">
+              <template #default="{ row }">
+                <div class="chip-row">
+                  <span v-for="(a, i) in row.anomalies || []" :key="i" class="chip" :class="importAnomalyClass(a)">
+                    {{ importAnomalyLabel(a) }}
+                  </span>
+                  <span v-if="!(row.anomalies || []).length" class="muted">—</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <span class="chip" :class="row.status === 'verified' ? 'is-ok' : row.status === 'rejected' ? 'is-danger' : 'is-warn'">
+                  {{ IMPORT_STATUS[row.status] || row.status }}
+                </span>
+                <div v-if="row.reject_reason" class="reject">{{ row.reject_reason }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column label="时间" width="150">
+              <template #default="{ row }">
+                <div class="cell-col">
+                  <span class="muted">传 {{ fmtTime(row.created_at) }}</span>
+                  <span v-if="row.verified_at" class="muted">核 {{ fmtTime(row.verified_at) }}</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" min-width="150">
+              <template #default="{ row }">
+                <div class="act-row">
+                  <template v-if="row.status === 'pending'">
+                    <el-button size="small" type="primary" @click="verifyImport(row, 'verified')">核验通过</el-button>
+                    <el-button size="small" type="danger" plain @click="verifyImport(row, 'rejected')">驳回</el-button>
+                  </template>
+                  <span v-else class="muted">已处置</span>
+                </div>
+              </template>
+            </el-table-column>
+            <template #empty>
+              <EmptyState v-if="!impLoading" title="队列为空" desc="当前筛选条件下没有历史导入留证。" />
+            </template>
+          </el-table>
+        </div>
+      </el-tab-pane>
+
       <!-- ============ 风险揭示留痕 ============ -->
       <el-tab-pane label="风险揭示留痕" name="acks">
         <div class="period-bar">
@@ -342,6 +430,24 @@ const REVIEW_LABEL = { none: '未提交', pending: '待审核', approved: '已�
 const KIND_LABEL = { spam: '垃圾广告', fraud: '欺诈嫌疑', misleading: '误导表述', other: '其他' }
 const RPT_STATUS = { open: '待处置', dismissed: '已忽略', actioned: '已处置' }
 const VER_LABEL = { none: '未提交', pending: '待审核', verified: '已认证', rejected: '已驳回' }
+const IMPORT_STATUS = { pending: '待核验', verified: '已核验', rejected: '已驳回' }
+const IMPORT_ANOMALY = {
+  single_period_return_above_15: '单月收益异常（>15%）',
+  month_gaps: '月份断档',
+  withdrawal_present: '含出金记录',
+  cross_check_ok: '与平台流水一致',
+  cross_check_no_overlap: '无重叠月（未交叉比对）',
+  cross_check_skipped: '未绑券商（跳过比对）',
+}
+function importAnomalyLabel(a) {
+  if (a.startsWith('cross_check_mismatch')) return '与平台流水不符'
+  return IMPORT_ANOMALY[a] || a
+}
+function importAnomalyClass(a) {
+  if (a.startsWith('cross_check_mismatch')) return 'is-danger'
+  if (a === 'cross_check_ok') return 'is-ok'
+  return 'is-warn'
+}
 
 function statusChip(st) {
   return { draft: 'is-info', raising: 'is-warn', running: 'is-ok', paused: 'is-info', offline: 'is-danger' }[st] || ''
@@ -367,7 +473,7 @@ function fmtSetting(v) {
 }
 
 const tab = ref('apps')
-const loaded = reactive({ apps: false, reports: false, verify: false, settings: false, acks: false })
+const loaded = reactive({ apps: false, reports: false, verify: false, settings: false, acks: false, imports: false })
 
 // ---------- 上架审核 ----------
 const apps = ref([])
@@ -633,11 +739,62 @@ async function loadAcks() {
   }
 }
 
+// ---------- 历史导入核验 ----------
+const imports = ref([])
+const impLoading = ref(false)
+const impStatus = ref('pending')
+
+async function loadImports() {
+  impLoading.value = true
+  try {
+    imports.value = (await api.get('/platform/import-statements', { params: { status: impStatus.value } })).data
+    loaded.imports = true
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    impLoading.value = false
+  }
+}
+
+async function verifyImport(row, decision) {
+  let reason = ''
+  if (decision === 'rejected') {
+    try {
+      const r = await ElMessageBox.prompt(
+        `驳回「${row.signal_name || `#${row.signal_source_id}`}」的历史导入（${row.file_name}），请填写理由（必填，作者可见）：`,
+        '驳回导入',
+        { inputValidator: (v) => (v && v.trim() ? true : '请填写驳回理由'), confirmButtonText: '确认驳回', cancelButtonText: '取消' },
+      )
+      reason = r.value
+    } catch (e) {
+      return
+    }
+  } else {
+    try {
+      await ElMessageBox.confirm(
+        `核验通过「${row.signal_name || `#${row.signal_source_id}`}」的历史导入（${row.file_name}，${row.period_start} ~ ${row.period_end}）？通过后信号源亮「历史导入 · 已核验」徽章。`,
+        '核验通过',
+        { type: 'warning', confirmButtonText: '通过', cancelButtonText: '取消' },
+      )
+    } catch (e) {
+      return
+    }
+  }
+  try {
+    await api.post(`/platform/import-statements/${row.id}/verify`, { decision, reject_reason: reason })
+    ElMessage.success(decision === 'verified' ? '已核验通过' : '已驳回')
+    await loadImports()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  }
+}
+
 function onTab(name) {
   if (name === 'reports' && !loaded.reports) loadReports()
   if (name === 'verify' && !loaded.verify) loadVers()
   if (name === 'settings' && !loaded.settings) loadSettings()
   if (name === 'acks' && !loaded.acks) loadAcks()
+  if (name === 'imports' && !loaded.imports) loadImports()
 }
 
 onMounted(loadApps)
@@ -687,6 +844,10 @@ onMounted(loadApps)
   font-size: var(--fs-xs);
   line-height: 1.6;
   color: var(--text-3);
+}
+
+.tab-tip {
+  margin: 0 0 var(--sp-3);
 }
 
 .rev-list {

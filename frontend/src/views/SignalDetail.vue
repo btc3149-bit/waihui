@@ -25,6 +25,8 @@
               <span class="chip" :class="riskChip(s.risk_level)">{{ RISK_LABEL[s.risk_level] || s.risk_level }}</span>
               <span v-if="s.broker" class="chip">{{ s.broker.name }}</span>
               <span v-if="s.broker" class="chip" :class="s.followable ? 'is-ok' : 'is-info'">{{ s.followable ? '合作券商 · 可跟单' : '仅业绩展示' }}</span>
+              <span v-if="s.history_source === 'imported_verified'" class="chip is-ok">历史导入 · 已核验</span>
+              <span v-else-if="s.history_source === 'imported_unverified'" class="chip is-warn">历史导入 · 待核验</span>
               <span v-for="t in s.tags || []" :key="t" class="chip">{{ t }}</span>
             </div>
             <p class="page-desc">{{ s.summary || '—' }}</p>
@@ -56,6 +58,18 @@
       >
         <template #title>
           <span>该信号业绩来自非合作券商（{{ s.broker?.name || '—' }}），仅作业绩展示；跟单执行与收益分成需在平台合作券商环境下进行，可联系平台了解合作券商开户事宜。</span>
+        </template>
+      </el-alert>
+
+      <el-alert
+        v-if="s.history_source === 'imported_unverified'"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="lock-alert"
+      >
+        <template #title>
+          <span>该信号的部分历史业绩由作者上传对账单导入，尚未经平台人工核验，仅供展示参考；核验通过后会亮出「历史导入 · 已核验」标识。</span>
         </template>
       </el-alert>
 

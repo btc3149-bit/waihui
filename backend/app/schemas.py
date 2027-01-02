@@ -231,6 +231,13 @@ def _check_url(v: str) -> str:
     return v
 
 
+class ImportVerifyIn(BaseModel):
+    """历史业绩导入核验（P2）：verified 通过 / rejected 驳回（必填理由）。"""
+
+    decision: Literal["verified", "rejected"]
+    reject_reason: str = Field(default="", max_length=500)
+
+
 class BrokerIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     code: str = Field(min_length=2, max_length=40, pattern=r"^[a-z0-9][a-z0-9_-]*$")

@@ -31,6 +31,7 @@ from ..models import (
     Broker,
     Settlement,
     SettlementItem,
+    SignalImportStatement,
     SignalRating,
     SignalReport,
     SignalRevision,
@@ -39,7 +40,7 @@ from ..models import (
     User,
     utcnow,
 )
-from ..schemas import PlatformSettingIn, SignalRatingIn, SignalReportHandleIn, SignalReportIn
+from ..schemas import ImportVerifyIn, PlatformSettingIn, SignalRatingIn, SignalReportHandleIn, SignalReportIn
 from .signals import PUBLIC_STATUSES, _snapshot
 
 router = APIRouter(tags=["signal-governance"])
@@ -386,3 +387,117 @@ def put_platform_setting(
         "updated_by": row.updated_by,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
+
+
+# ============ 历史业绩导入核验（P2 导入认证） ============
+
+
+def _stmt_admin_out(row: SignalImportStatement, sig: SignalSource | None = None) -> dict:
+    return {
+        "id": row.id,
+        "tenant_id": row.tenant_id,
+        "signal_source_id": row.signal_source_id,
+        "signal_name": (sig.name if sig is not None else None),
+        "signal_code": (sig.code if sig is not None else None),
+        "signal_status": (sig.status if sig is not None else None),
+        "uploader_user_id": row.uploader_user_id,
+        "file_name": row.file_name,
+        "file_type": row.file_type,
+        "file_hash": row.file_hash,
+        "file_size": row.file_size,
+        "period_start": row.period_start,
+        "period_end": row.period_end,
+        "month_count": row.parsed.get("month_count") if row.parsed else None,
+        "total_profit": row.parsed.get("total_profit") if row.parsed else None,
+        "win_ratio": row.parsed.get("win_ratio") if row.parsed else None,
+        "months": row.parsed.get("months", []) if row.parsed else [],
+        "anomalies": row.anomalies or [],
+        "status": row.status,
+        "reject_reason": row.reject_reason or "",
+        "verified_by": row.verified_by,
+        "verified_at": row.verified_at.isoformat() if row.verified_at else None,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+def _recompute_history_source(db: Session, signal_id: int) -> str:
+    """按留证行重算信号源的 history_source：有 verified → imported_verified；有行 → imported_unverified；无 → none。
+
+    会话 autoflush=False：先把本事务内的待写改动（如刚置的 row.status）flush 进库，否则下面的 SELECT 读不到。
+    """
+    db.flush()
+    has_verified = db.scalar(
+        select(SignalImportStatement.id).where(
+            SignalImportStatement.signal_source_id == signal_id,
+            SignalImportStatement.status == "verified",
+        )
+    )
+    if has_verified is not None:
+        val = "imported_verified"
+    else:
+        has_any = db.scalar(select(SignalImportStatement.id).where(SignalImportStatement.signal_source_id == signal_id))
+        val = "imported_unverified" if has_any is not None else "none"
+    sig = db.get(SignalSource, signal_id)
+    if sig is not None:
+        sig.history_source = val
+    return val
+
+
+@router.get("/platform/import-statements")
+def list_import_statements(
+    status: str | None = None,
+    signal_id: int | None = None,
+    _admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    """历史导入核验队列（超管）：status=pending/verified/rejected/all，可按信号源过滤。"""
+    if status is not None and status not in ("pending", "verified", "rejected", "all"):
+        raise HTTPException(status_code=422, detail="status 只能是 pending/verified/rejected/all")
+    q = select(SignalImportStatement).order_by(SignalImportStatement.id.desc())
+    if status and status != "all":
+        q = q.where(SignalImportStatement.status == status)
+    if signal_id is not None:
+        q = q.where(SignalImportStatement.signal_source_id == signal_id)
+    rows = db.scalars(q).all()
+    sigmap = {}
+    for r in rows:
+        if r.signal_source_id not in sigmap:
+            sigmap[r.signal_source_id] = db.get(SignalSource, r.signal_source_id)
+    return [_stmt_admin_out(r, sigmap.get(r.signal_source_id)) for r in rows]
+
+
+@router.post("/platform/import-statements/{statement_id}/verify")
+def verify_import_statement(
+    statement_id: int,
+    body: ImportVerifyIn,
+    admin: User = Depends(require_super_admin),
+    db: Session = Depends(get_admin_db),
+):
+    """核验历史导入：`verified`（徽章升 imported_verified）/ `rejected`（须给理由）。
+
+    核验后按留证行重算 `signal_sources.history_source`；审计 `signal_import.verify|reject`。
+    """
+    row = db.get(SignalImportStatement, statement_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="留证不存在")
+    if row.status != "pending":
+        raise HTTPException(status_code=409, detail="该留证已核验过，不能重复处置")
+    if body.decision == "rejected" and not body.reject_reason.strip():
+        raise HTTPException(status_code=400, detail="驳回必须填写理由")
+    row.status = body.decision
+    row.reject_reason = body.reject_reason.strip() if body.decision == "rejected" else ""
+    row.verified_by = admin.id
+    row.verified_at = utcnow()
+    history = _recompute_history_source(db, row.signal_source_id)
+    audit(
+        db,
+        row.tenant_id,
+        admin.id,
+        "signal_import.verify" if body.decision == "verified" else "signal_import.reject",
+        f"statement_id={row.id} signal_id={row.signal_source_id} decision={body.decision} history={history}",
+    )
+    db.commit()
+    db.refresh(row)
+    out = _stmt_admin_out(row, db.get(SignalSource, row.signal_source_id))
+    out["history_source"] = history
+    return out

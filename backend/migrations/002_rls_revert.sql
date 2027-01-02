@@ -99,3 +99,9 @@ DROP POLICY IF EXISTS risk_disclosure_acks_isolation ON risk_disclosure_acks;
 DROP POLICY IF EXISTS risk_disclosure_acks_member_insert ON risk_disclosure_acks;
 ALTER TABLE risk_disclosure_acks DISABLE ROW LEVEL SECURITY;
 GRANT UPDATE, DELETE ON risk_disclosure_acks TO forex_app;
+
+-- 历史业绩导入留证回滚（P2 导入认证批次，2027-01）
+DROP POLICY IF EXISTS signal_import_statements_isolation ON signal_import_statements;
+DROP POLICY IF EXISTS signal_import_statements_member_insert ON signal_import_statements;
+ALTER TABLE signal_import_statements DISABLE ROW LEVEL SECURITY;
+GRANT UPDATE, DELETE ON signal_import_statements TO forex_app;

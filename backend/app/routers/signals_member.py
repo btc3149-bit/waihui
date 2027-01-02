@@ -32,18 +32,29 @@
 import secrets
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..database import AdminSessionLocal
 from ..deps import assert_signal_owner, audit, get_db_with_tenant, require_tenant_leader, require_tenant_member
 from ..engine.platform_settings import extra_banned_terms, setting_bool
 from ..engine.signal_guard import find_banned_terms
+from ..engine.signal_import import (
+    IMPORT_MAX_BYTES,
+    MAX_SINGLE_PERIOD_RETURN_PCT,
+    ImportParseError,
+    cross_check_overlap,
+    file_digest,
+    parse_statement_csv,
+)
+from ..engine.signal_stats import broker_aliases as _import_broker_aliases
 from ..models import (
     Broker,
     BrokerConnection,
     MemberVerification,
+    SignalImportStatement,
     SignalReview,
     SignalRevision,
     SignalShare,
@@ -507,3 +518,137 @@ def tenant_member_signals(
     ).all()
     bmap = _brokers_map(db, rows)
     return [_leader_out(s, bmap.get(s.broker_id)) for s in rows]
+
+
+# ============ 历史业绩导入（P2 导入认证） ============
+
+
+def _import_stmt_out(row: SignalImportStatement, detailed: bool) -> dict:
+    out = {
+        "id": row.id,
+        "signal_source_id": row.signal_source_id,
+        "file_name": row.file_name,
+        "file_type": row.file_type,
+        "file_size": row.file_size,
+        "period_start": row.period_start,
+        "period_end": row.period_end,
+        "month_count": row.parsed.get("month_count") if row.parsed else None,
+        "total_profit": row.parsed.get("total_profit") if row.parsed else None,
+        "anomalies": row.anomalies or [],
+        "status": row.status,
+        "reject_reason": row.reject_reason or "",
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "verified_at": row.verified_at.isoformat() if row.verified_at else None,
+    }
+    if detailed:
+        out["parsed"] = row.parsed or {}
+    return out
+
+
+@router.get("/my/signals/{signal_id}/import-statements")
+def my_import_statements(
+    signal_id: int,
+    user: User = Depends(require_tenant_member),
+    db: Session = Depends(get_db_with_tenant),
+):
+    """作者查看自己信号的历史导入留证清单（含解析摘要与异常提示）。"""
+    sig = assert_signal_owner(user, db.get(SignalSource, signal_id))
+    rows = db.scalars(
+        select(SignalImportStatement)
+        .where(SignalImportStatement.signal_source_id == sig.id)
+        .order_by(SignalImportStatement.id.desc())
+    ).all()
+    return [_import_stmt_out(r, detailed=True) for r in rows]
+
+
+@router.post("/my/signals/{signal_id}/import-statements")
+async def upload_import_statement(
+    signal_id: int,
+    file: UploadFile,
+    user: User = Depends(require_tenant_member),
+    db: Session = Depends(get_db_with_tenant),
+):
+    """上传历史对账单 CSV（≤2MB）→ SHA256 留证 + 解析 + 防伪检测 → pending（等待超管核验）。
+
+    - 不进 settlements、不产生分成；徽章 = `signal_sources.history_source`（上传即 imported_unverified）。
+    - 防伪：同信号同文件哈希去重（409）；与平台已有流水重叠月交叉比对；异常检测（单月 >15%、断档、出金提示）。
+    """
+    _ensure_market_enabled(db)
+    sig = assert_signal_owner(user, db.get(SignalSource, signal_id))
+    if sig.status == "offline":
+        raise HTTPException(status_code=400, detail="信号已下线，不能导入历史业绩")
+    if not sig.broker_id or not (sig.master_account or "").strip():
+        raise HTTPException(status_code=400, detail="请先绑定所属券商与 master 账户，再导入历史业绩")
+    if (sig.review_status or "") == "rejected":
+        raise HTTPException(status_code=400, detail="信号已被退回，暂不能导入历史业绩")
+
+    content = await file.read()
+    if len(content) == 0:
+        raise HTTPException(status_code=400, detail="文件为空")
+    if len(content) > IMPORT_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="文件超过 2MB 上限")
+
+    digest = file_digest(content)
+    dup = db.scalar(
+        select(SignalImportStatement.id).where(
+            SignalImportStatement.signal_source_id == sig.id, SignalImportStatement.file_hash == digest
+        )
+    )
+    if dup is not None:
+        raise HTTPException(status_code=409, detail="同一文件已上传过（哈希相同），请勿重复提交")
+
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="文件需为 UTF-8 编码的 CSV") from exc
+    try:
+        parsed = parse_statement_csv(text, base_capital=sig.base_capital or None)
+    except ImportParseError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    anomalies = []
+    if parsed.get("anomaly_months"):
+        anomalies.append(f"single_period_return_above_{MAX_SINGLE_PERIOD_RETURN_PCT}%:{','.join(parsed['anomaly_months'])}")
+    if parsed.get("gaps"):
+        anomalies.append(f"month_gaps:{','.join(parsed['gaps'])}")
+
+    # 防伪第二道：与平台已有结算流水重叠月交叉比对（admin 会话跨租户读流水）
+    admin = AdminSessionLocal()
+    try:
+        broker = admin.get(Broker, sig.broker_id)
+        aliases = _import_broker_aliases(broker) if broker is not None else []
+        anomalies.extend(cross_check_overlap(admin, aliases, sig.master_account.strip(), parsed))
+    finally:
+        admin.close()
+
+    row = SignalImportStatement(
+        tenant_id=sig.tenant_id,
+        signal_source_id=sig.id,
+        uploader_user_id=user.id,
+        file_name=(file.filename or "statement.csv")[:200],
+        file_type="csv",
+        file_hash=digest,
+        file_size=len(content),
+        period_start=parsed["period_start"],
+        period_end=parsed["period_end"],
+        parsed=parsed,
+        anomalies=anomalies,
+        status="pending",
+    )
+    db.add(row)
+    if (sig.history_source or "none") == "none":
+        sig.history_source = "imported_unverified"
+    audit(
+        db,
+        sig.tenant_id,
+        user.id,
+        "signal_import.upload",
+        f"signal_id={sig.id} file={row.file_name} hash={digest[:12]} periods={parsed['period_start']}..{parsed['period_end']}",
+    )
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="同一文件已上传过（哈希相同）") from exc
+    db.refresh(row)
+    return _import_stmt_out(row, detailed=True)

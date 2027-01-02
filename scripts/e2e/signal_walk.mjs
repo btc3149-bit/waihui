@@ -130,7 +130,7 @@ async function closeDialog(page) {
 const browser = await chromium.launch({ headless: true })
 
 // ============================================================
-// A. 超管：登录 + 侧栏「信号治理」+ 5 个页签
+// A. 超管：登录 + 侧栏「信号治理」+ 6 个页签
 // ============================================================
 const admin = await newRoleSession(browser, 'admin')
 let p = admin.page
@@ -143,12 +143,13 @@ await p.waitForURL((u) => u.pathname === '/admin/signal-governance', { timeout: 
 await p.waitForLoadState('networkidle').catch(() => {})
 await p.locator('.el-tabs__item').first().waitFor({ timeout: 10000 })
 const tabCount = await p.locator('.el-tabs__item').count()
-rec('A2 超管侧栏进「信号治理」且 5 个页签', tabCount === 5, `tabs=${tabCount}`)
+rec('A2 超管侧栏进「信号治理」且 6 个页签', tabCount === 6, `tabs=${tabCount}`)
 await shot(p, 'admin-governance-apps')
 
 for (const [tab, expectText] of [
   ['举报处置', '举报'],
   ['实名审核', '实名'],
+  ['历史导入核验', '待核验'],
   ['平台参数', 'member_signal.enabled'],
   ['风险揭示留痕', '版本'],
 ]) {

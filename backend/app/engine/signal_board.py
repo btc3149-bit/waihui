@@ -75,8 +75,13 @@ def period_returns(sig) -> list[Decimal]:
     return out
 
 
-def eligible(sig) -> list[str]:
-    """返回不达标原因列表；空列表 = 可进榜。"""
+def eligible(sig, waive_periods_days: bool = False) -> list[str]:
+    """返回不达标原因列表；空列表 = 可进榜。
+
+    `waive_periods_days=True`：豁免「已结算周期 / 运行天数」两项（新秀榜对
+    `history_source == imported_verified`（历史导入已核验）的冷启动信号开放观察通道；
+    验证等级 L2、stats_source=auto、回撤、stale 等底线一律不豁免。
+    """
     reasons: list[str] = []
     lvl = sig.verification_level or "L0"
     if VERIFICATION_RANK.get(lvl, 0) < VERIFICATION_RANK[MIN_VERIFICATION]:
@@ -84,10 +89,10 @@ def eligible(sig) -> list[str]:
     if (sig.stats_source or "none") != "auto":
         reasons.append("业绩必须由券商对账自动计算（stats_source=auto）")
     n = len(sig.equity_curve or [])
-    if n < MIN_PERIODS:
+    if n < MIN_PERIODS and not waive_periods_days:
         reasons.append(f"已结算周期不足 {MIN_PERIODS} 期（当前 {n} 期）")
     days = sig.stat_running_days or 0
-    if days < MIN_RUNNING_DAYS:
+    if days < MIN_RUNNING_DAYS and not waive_periods_days:
         reasons.append(f"运行天数不足 {MIN_RUNNING_DAYS} 天（当前 {days} 天）")
     dd = sig.stat_max_drawdown
     if dd is None or _d(dd) > MAX_DRAWDOWN_PCT:
@@ -146,6 +151,7 @@ def board_rules() -> dict:
             "new_signal_max_days": NEW_SIGNAL_DAYS,
             "max_single_period_return_pct": str(MAX_SINGLE_PERIOD_RETURN_PCT),
             "require_stats_source": "auto",
+            "new_show_waiver": "新秀榜：历史导入业绩经平台核验（imported_verified）的信号可豁免「已结算周期 / 运行天数」进入新秀榜观察；验证等级 L2、回撤与 stats_source=auto 底线不豁免",
         },
         "score_weights": {k: str(v) for k, v in WEIGHTS.items()},
         "abnormality_rule": {

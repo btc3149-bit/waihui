@@ -417,3 +417,20 @@ CREATE POLICY risk_disclosure_acks_member_insert ON risk_disclosure_acks
     WITH CHECK (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
 REVOKE UPDATE, DELETE ON risk_disclosure_acks FROM forex_app;
 GRANT SELECT, INSERT ON risk_disclosure_acks TO forex_app;
+
+-- ============================================================
+-- 9. 历史业绩导入留证（P2 导入认证批次）（2027-01）
+-- ============================================================
+-- 口径：作者上传 → 留证 pending；核验 verified/rejected 只由超管（admin 引擎）写；
+--       同租户 SELECT / INSERT，不授 UPDATE / DELETE（核验不可由租户侧改动）。
+ALTER TABLE signal_import_statements ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS signal_import_statements_isolation ON signal_import_statements;
+CREATE POLICY signal_import_statements_isolation ON signal_import_statements
+    FOR SELECT TO forex_app
+    USING (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+DROP POLICY IF EXISTS signal_import_statements_member_insert ON signal_import_statements;
+CREATE POLICY signal_import_statements_member_insert ON signal_import_statements
+    FOR INSERT TO forex_app
+    WITH CHECK (tenant_id IS NOT NULL AND app_tenant_matches(tenant_id));
+REVOKE UPDATE, DELETE ON signal_import_statements FROM forex_app;
+GRANT SELECT, INSERT ON signal_import_statements TO forex_app;

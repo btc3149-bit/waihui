@@ -465,6 +465,8 @@ class SignalSource(Base):
     stat_followers: Mapped[int | None] = mapped_column(Integer, nullable=True)
     stat_aum: Mapped[Decimal | None] = mapped_column(MONEY, nullable=True)
     stats_source: Mapped[str] = mapped_column(String(16), default="none")
+    # 历史业绩导入（P2 导入认证）：none | imported_unverified | imported_verified（由超管核验驱动）
+    history_source: Mapped[str] = mapped_column(String(24), default="none")
     stats_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     equity_curve: Mapped[list] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -616,6 +618,38 @@ class RiskDisclosureAck(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
     version: Mapped[str] = mapped_column(String(16), nullable=False)
     ip: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class SignalImportStatement(Base):
+    """历史业绩导入留证（P2 导入认证）：作者上传历史对账单 CSV，SHA256 留证，超管人工核验。
+
+    - **不进 settlements**：导入业绩只做展示层（`signal_sources.history_source` 徽章），不污染分成口径。
+    - 防伪三道：文件 SHA256 留档（同信号同哈希去重）、解析结果与平台已有结算流水重叠月交叉比对
+      （不一致记入 `anomalies` 供核验参考）、异常检测（单月收益率相对 base_capital > 15%、月份断档）。
+    - 核验状态机：pending → verified / rejected（只由超管经 admin 引擎写）。
+    - RLS：同租户 SELECT + INSERT；REVOKE UPDATE, DELETE（核验不可由租户侧改动）。
+    """
+
+    __tablename__ = "signal_import_statements"
+    __table_args__ = (UniqueConstraint("signal_source_id", "file_hash", name="uq_import_stmt_sig_hash"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
+    signal_source_id: Mapped[int] = mapped_column(ForeignKey("signal_sources.id"), nullable=False, index=True)
+    uploader_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
+    file_name: Mapped[str] = mapped_column(String(200), default="")
+    file_type: Mapped[str] = mapped_column(String(16), default="csv")  # csv（html/pdf 留位，P1 只解析 csv）
+    file_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    file_size: Mapped[int] = mapped_column(Integer, default=0)
+    period_start: Mapped[str] = mapped_column(String(7), default="")
+    period_end: Mapped[str] = mapped_column(String(7), default="")
+    parsed: Mapped[dict] = mapped_column(JSON, default=dict)
+    anomalies: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="pending")  # pending | verified | rejected
+    reject_reason: Mapped[str] = mapped_column(String(500), default="")
+    verified_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

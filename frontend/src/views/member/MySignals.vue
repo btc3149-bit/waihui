@@ -59,6 +59,8 @@
                     {{ REVIEW_LABEL[row.review_status] || row.review_status }}
                   </span>
                   <span v-for="f in row.flags || []" :key="f" class="chip is-danger">{{ f }}</span>
+                  <span v-if="row.history_source === 'imported_verified'" class="chip is-ok">历史导入 · 已核验</span>
+                  <span v-else-if="row.history_source === 'imported_unverified'" class="chip is-warn">历史导入 · 待核验</span>
                 </div>
               </div>
             </template>
@@ -126,6 +128,7 @@
                 <el-button size="small" text @click="openReviews(row)">审核记录</el-button>
                 <el-button size="small" text @click="openShares(row)">分成</el-button>
                 <el-button size="small" text @click="openRevisions(row)">修订</el-button>
+                <el-button size="small" text @click="openImports(row)">历史业绩</el-button>
               </div>
             </template>
           </el-table-column>
@@ -346,6 +349,77 @@
             </el-table>
           </div>
         </template>
+      </div>
+    </el-dialog>
+
+    <!-- 历史业绩导入 -->
+    <el-dialog v-model="impDlg" :title="`历史业绩导入 · ${curName}`" width="720px">
+      <el-alert type="info" :closable="false" show-icon class="imp-tip">
+        <template #title>
+          <span>
+            上传券商历史对账单 CSV（表头需含 <code>period,net_profit</code>，可选 <code>deposit,withdrawal</code>；≤2MB）。
+            系统自动做 SHA256 留证、与平台已有流水的重叠月交叉比对与异常检测；上传后进入
+            <b>待核验</b>，平台核验通过后广场亮「历史导入 · 已核验」徽章并可豁免新秀榜周期/天数门槛。
+            导入业绩<b>仅用于展示，不参与分成计算</b>。
+          </span>
+        </template>
+      </el-alert>
+
+      <div class="imp-upload">
+        <el-upload
+          :auto-upload="false"
+          :limit="1"
+          :on-change="onFileChange"
+          :on-remove="() => (impFile = null)"
+          accept=".csv,text/csv"
+        >
+          <el-button><AppIcon name="plus" :size="14" /><span class="btn-label">选择 CSV 文件</span></el-button>
+        </el-upload>
+        <el-button type="primary" :disabled="!impFile" :loading="impUploading" @click="doUpload">上传</el-button>
+      </div>
+
+      <div class="table-wrap" v-loading="impLoading">
+        <el-table :data="impRows" size="small" border>
+          <el-table-column prop="file_name" label="文件" min-width="140" show-overflow-tooltip />
+          <el-table-column label="周期" width="150">
+            <template #default="{ row }"><span class="num">{{ row.period_start }} ~ {{ row.period_end }}</span></template>
+          </el-table-column>
+          <el-table-column label="月数" width="70" align="right">
+            <template #default="{ row }"><span class="num">{{ row.month_count }}</span></template>
+          </el-table-column>
+          <el-table-column label="累计净利" width="110" align="right">
+            <template #default="{ row }"><span class="num">{{ fmt(row.total_profit) }}</span></template>
+          </el-table-column>
+          <el-table-column label="状态" width="96">
+            <template #default="{ row }">
+              <span class="chip" :class="row.status === 'verified' ? 'is-ok' : row.status === 'rejected' ? 'is-danger' : 'is-warn'">
+                {{ IMPORT_STATUS[row.status] || row.status }}
+              </span>
+            </template>
+          </el-table-column>
+          <el-table-column label="防伪检测" min-width="200">
+            <template #default="{ row }">
+              <div class="chip-row">
+                <span v-for="(a, i) in row.anomalies || []" :key="i" class="chip" :class="anomalyClass(a)">
+                  {{ anomalyLabel(a) }}
+                </span>
+                <span v-if="!(row.anomalies || []).length" class="muted">—</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column label="时间" width="150">
+            <template #default="{ row }">
+              <div class="bind-cell">
+                <div class="muted">上传 {{ fmtTime(row.created_at) }}</div>
+                <div v-if="row.verified_at" class="muted">核验 {{ fmtTime(row.verified_at) }}</div>
+                <div v-if="row.status === 'rejected' && row.reject_reason" class="reject">{{ row.reject_reason }}</div>
+              </div>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <EmptyState v-if="!impLoading" title="还没有导入记录" desc="上传券商月度对账单 CSV，核验后可在广场展示历史业绩徽章。" />
+          </template>
+        </el-table>
       </div>
     </el-dialog>
 
@@ -724,6 +798,73 @@ async function openRevisions(row) {
   }
 }
 
+// 历史业绩导入
+const IMPORT_STATUS = { pending: '待核验', verified: '已核验', rejected: '已驳回' }
+const ANOMALY_LABELS = {
+  single_period_return_above_15: '单月收益异常（>15%）',
+  month_gaps: '月份断档',
+  withdrawal_present: '含出金记录',
+  cross_check_ok: '与平台流水一致',
+  cross_check_no_overlap: '无重叠月（未交叉比对）',
+  cross_check_skipped: '未绑券商（跳过比对）',
+}
+function anomalyLabel(a) {
+  if (a.startsWith('cross_check_mismatch')) return '与平台流水不符'
+  return ANOMALY_LABELS[a] || a
+}
+function anomalyClass(a) {
+  if (a.startsWith('cross_check_mismatch')) return 'is-danger'
+  if (a === 'cross_check_ok') return 'is-ok'
+  return 'is-warn'
+}
+
+const impDlg = ref(false)
+const impLoading = ref(false)
+const impUploading = ref(false)
+const impRows = ref([])
+const impFile = ref(null)
+
+function openImports(row) {
+  curName.value = row.name
+  curId.value = row.id
+  impFile.value = null
+  impDlg.value = true
+  loadImports()
+}
+
+async function loadImports() {
+  impLoading.value = true
+  try {
+    impRows.value = (await api.get(`/my/signals/${curId.value}/import-statements`)).data
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    impLoading.value = false
+  }
+}
+
+function onFileChange(file) {
+  impFile.value = file
+}
+
+async function doUpload() {
+  if (!impFile.value) return
+  const fd = new FormData()
+  fd.append('file', impFile.value.raw)
+  impUploading.value = true
+  try {
+    await api.post(`/my/signals/${curId.value}/import-statements`, fd)
+    ElMessage.success('已上传，等待平台核验')
+    impFile.value = null
+    await loadImports()
+    await load()
+  } catch (e) {
+    ElMessage.error(errMsg(e))
+  } finally {
+    impUploading.value = false
+  }
+}
+
 function showDiffVal(v) {
   if (v === null || v === undefined || v === '') return '（空）'
   if (Array.isArray(v)) return v.length ? v.join(', ') : '（空）'
@@ -735,6 +876,17 @@ onMounted(load)
 
 <style scoped>
 .ver-banner {
+  margin-bottom: var(--sp-3);
+}
+
+.imp-tip {
+  margin-bottom: var(--sp-3);
+}
+
+.imp-upload {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   margin-bottom: var(--sp-3);
 }
 

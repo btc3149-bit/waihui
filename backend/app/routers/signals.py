@@ -90,6 +90,8 @@ def _signal_out(s: SignalSource, broker: Broker | None, unlocked: bool = True) -
         "broker": _broker_brief(broker),
         # 采集开放、跟单收口：False = 非合作券商信号，仅业绩展示，跟单入口换成合作券商引导
         "followable": bool(broker is not None and broker.is_partner),
+        # 历史业绩导入（P2）：none | imported_unverified | imported_verified
+        "history_source": s.history_source or "none",
         "master_account": s.master_account or "",
         "pamm_url": (s.pamm_url or "") if unlocked else "",
         "logo_url": s.logo_url or "",
@@ -341,7 +343,8 @@ def catalog_signal_leaderboard(
 
     scored: list[tuple[SignalSource, dict]] = []
     for s in rows:
-        if eligible(s):
+        waive = board == "new" and (s.history_source or "none") == "imported_verified"
+        if eligible(s, waive_periods_days=waive):
             continue
         if board == "new" and (s.stat_running_days or 0) >= NEW_SIGNAL_DAYS:
             continue
