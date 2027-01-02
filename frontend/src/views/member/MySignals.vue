@@ -141,99 +141,154 @@
       </div>
     </SectionCard>
 
-    <!-- 新建 / 编辑 草稿 -->
+    <!-- 新建 / 编辑 草稿（分步向导） -->
     <el-dialog
       v-model="dlg"
-      :title="form.id ? '编辑信号草稿' : '新建信号草稿'"
-      width="720px"
+      :title="form.id ? '编辑信号草稿' : '上架信号（分步向导）'"
+      width="760px"
       top="4vh"
       :close-on-click-modal="false"
     >
+      <el-steps :active="step" finish-status="success" align-center class="wiz-steps">
+        <el-step title="基础与绑定" description="名称 / 券商 / master / 风险" />
+        <el-step title="展示与文案" description="简介 / 详情 / 品种标签" />
+        <el-step title="规则与确认" description="金额 / 合规承诺" />
+      </el-steps>
+
       <el-form :model="form" label-position="top" class="sig-form">
-        <div class="grid2">
-          <el-form-item label="信号名称" required>
-            <el-input v-model="form.name" maxlength="80" placeholder="展示在广场的名称" />
+        <!-- 步骤 1：基础与绑定 -->
+        <div v-show="step === 0">
+          <div class="grid2">
+            <el-form-item label="信号名称" required>
+              <el-input v-model="form.name" maxlength="80" placeholder="展示在广场的名称" />
+            </el-form-item>
+            <el-form-item label="策略类型">
+              <el-input v-model="form.strategy_type" maxlength="40" placeholder="如 趋势 / 网格 / 套利" />
+            </el-form-item>
+          </div>
+
+          <div class="grid2">
+            <el-form-item label="所属券商">
+              <el-select v-model="form.broker_id" clearable placeholder="选择券商" style="width: 100%">
+                <el-option v-for="b in brokers" :key="b.id" :label="b.name" :value="b.id" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="master 账户">
+              <el-input v-model="form.master_account" maxlength="64" placeholder="需先在接入实例中开通" />
+            </el-form-item>
+          </div>
+          <p class="form-tip">
+            券商与 master 账户需成对填写：必须在本租户「接入实例」里已开通、且全局未被其他信号占用；草稿阶段可先留空。
+          </p>
+
+          <el-form-item label="PAMM 分享链接">
+            <el-input v-model="form.pamm_url" maxlength="500" placeholder="https://..." />
           </el-form-item>
-          <el-form-item label="策略类型">
-            <el-input v-model="form.strategy_type" maxlength="40" placeholder="如 趋势 / 网格 / 套利" />
+
+          <div class="grid2">
+            <el-form-item label="风险等级">
+              <el-select v-model="form.risk_level" style="width: 100%">
+                <el-option label="低风险" value="low" />
+                <el-option label="中风险" value="medium" />
+                <el-option label="高风险" value="high" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="运行起始日">
+              <el-date-picker
+                v-model="form.start_date"
+                type="date"
+                value-format="YYYY-MM-DD"
+                placeholder="YYYY-MM-DD"
+                style="width: 100%"
+              />
+            </el-form-item>
+          </div>
+        </div>
+
+        <!-- 步骤 2：展示与文案 -->
+        <div v-show="step === 1">
+          <el-form-item label="一句话简介" required>
+            <el-input v-model="form.summary" maxlength="300" placeholder="广场卡片上的简介（提交审核前必填）" />
+          </el-form-item>
+
+          <div class="grid2">
+            <el-form-item label="交易品种（逗号分隔）">
+              <el-input v-model="form.symbolsText" maxlength="200" placeholder="XAUUSD, EURUSD" />
+            </el-form-item>
+            <el-form-item label="标签（逗号分隔，最多 10 个）">
+              <el-input v-model="form.tagsText" maxlength="200" placeholder="稳健, 低回撤" />
+            </el-form-item>
+          </div>
+
+          <el-form-item label="费用说明">
+            <el-input v-model="form.fee_note" maxlength="300" placeholder="如 业绩费 20% / 高水位" />
+          </el-form-item>
+
+          <el-form-item label="详细介绍">
+            <el-input v-model="form.description" type="textarea" :rows="4" maxlength="4000" />
+          </el-form-item>
+
+          <el-form-item label="公告">
+            <el-input v-model="form.notice" type="textarea" :rows="2" maxlength="4000" />
           </el-form-item>
         </div>
 
-        <div class="grid2">
-          <el-form-item label="所属券商">
-            <el-select v-model="form.broker_id" clearable placeholder="选择券商" style="width: 100%">
-              <el-option v-for="b in brokers" :key="b.id" :label="b.name" :value="b.id" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="master 账户">
-            <el-input v-model="form.master_account" maxlength="64" placeholder="需先在接入实例中开通" />
-          </el-form-item>
+        <!-- 步骤 3：规则与确认 -->
+        <div v-show="step === 2">
+          <div class="grid2">
+            <el-form-item label="最低跟随金额（USDT）">
+              <el-input v-model="form.min_follow_amount" placeholder="0" />
+            </el-form-item>
+            <el-form-item label="基准资金（USDT）">
+              <el-input v-model="form.base_capital" placeholder="10000" />
+            </el-form-item>
+          </div>
+
+          <div class="wiz-summary">
+            <div class="sm-head">上架信息确认</div>
+            <dl class="sm-list">
+              <div><dt>信号名称</dt><dd>{{ form.name || '（未填）' }}</dd></div>
+              <div>
+                <dt>所属券商</dt>
+                <dd>{{ brokerName(form.broker_id) || '（未绑定）' }}</dd>
+              </div>
+              <div><dt>master 账户</dt><dd class="num">{{ form.master_account || '（未填）' }}</dd></div>
+              <div><dt>PAMM 链接</dt><dd class="sm-url">{{ form.pamm_url || '（未填）' }}</dd></div>
+              <div><dt>策略类型</dt><dd>{{ form.strategy_type || '（未填）' }}</dd></div>
+              <div><dt>风险等级</dt><dd>{{ RISK_LABEL[form.risk_level] || form.risk_level }}</dd></div>
+              <div><dt>简介</dt><dd>{{ form.summary || '（未填）' }}</dd></div>
+              <div>
+                <dt>品种 / 标签</dt>
+                <dd>{{ parseList(form.symbolsText).join('、') || '（空）' }} ／ {{ parseList(form.tagsText).join('、') || '（空）' }}</dd>
+              </div>
+              <div>
+                <dt>最低跟随 / 基准资金</dt>
+                <dd class="num">{{ form.min_follow_amount }} / {{ form.base_capital }} USDT</dd>
+              </div>
+            </dl>
+          </div>
+
+          <el-checkbox v-model="agreed" class="agree-box">
+            我确认文案不含收益承诺、保本、稳赚等违规表述；理解分成比例由平台审核时设定、作者不可填；
+            上架后须遵守平台规则，可随时暂停或下架。
+          </el-checkbox>
+          <p class="form-tip">
+            保存后仍是草稿；在列表里点「提交审核」才会进入平台审核（需先完成实名认证）。审核通过后自动进入信号源广场。
+          </p>
         </div>
-
-        <el-form-item label="PAMM 分享链接">
-          <el-input v-model="form.pamm_url" maxlength="500" placeholder="https://..." />
-        </el-form-item>
-
-        <div class="grid2">
-          <el-form-item label="风险等级">
-            <el-select v-model="form.risk_level" style="width: 100%">
-              <el-option label="低风险" value="low" />
-              <el-option label="中风险" value="medium" />
-              <el-option label="高风险" value="high" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="运行起始日">
-            <el-date-picker
-              v-model="form.start_date"
-              type="date"
-              value-format="YYYY-MM-DD"
-              placeholder="YYYY-MM-DD"
-              style="width: 100%"
-            />
-          </el-form-item>
-        </div>
-
-        <div class="grid2">
-          <el-form-item label="最低跟随金额（USDT）">
-            <el-input v-model="form.min_follow_amount" placeholder="0" />
-          </el-form-item>
-          <el-form-item label="基准资金（USDT）">
-            <el-input v-model="form.base_capital" placeholder="10000" />
-          </el-form-item>
-        </div>
-
-        <div class="grid2">
-          <el-form-item label="交易品种（逗号分隔）">
-            <el-input v-model="form.symbolsText" maxlength="200" placeholder="XAUUSD, EURUSD" />
-          </el-form-item>
-          <el-form-item label="标签（逗号分隔，最多 10 个）">
-            <el-input v-model="form.tagsText" maxlength="200" placeholder="稳健, 低回撤" />
-          </el-form-item>
-        </div>
-
-        <el-form-item label="一句话简介" required>
-          <el-input v-model="form.summary" maxlength="300" placeholder="广场卡片上的简介（提交审核前必填）" />
-        </el-form-item>
-
-        <el-form-item label="费用说明">
-          <el-input v-model="form.fee_note" maxlength="300" placeholder="如 业绩费 20% / 高水位" />
-        </el-form-item>
-
-        <el-form-item label="详细介绍">
-          <el-input v-model="form.description" type="textarea" :rows="4" maxlength="4000" />
-        </el-form-item>
-
-        <el-form-item label="公告">
-          <el-input v-model="form.notice" type="textarea" :rows="2" maxlength="4000" />
-        </el-form-item>
-
-        <p class="form-tip">
-          文案不得包含收益承诺、保本、稳赚等违禁词（机审会拦截）；分成比例由平台审核时设定，作者不可填。
-        </p>
       </el-form>
+
       <template #footer>
-        <el-button @click="dlg = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="save">{{ form.id ? '保存修改' : '创建草稿' }}</el-button>
+        <div class="wiz-foot">
+          <el-button @click="dlg = false">取消</el-button>
+          <div class="wiz-nav">
+            <el-button v-if="step > 0" @click="prevStep">上一步</el-button>
+            <el-button v-if="step < 2" type="primary" @click="nextStep">下一步</el-button>
+            <el-button v-if="step === 2" type="primary" :loading="saving" @click="save">
+              {{ form.id ? '保存修改' : '创建草稿' }}
+            </el-button>
+          </div>
+        </div>
       </template>
     </el-dialog>
 
@@ -335,6 +390,8 @@ import EmptyState from '../../components/EmptyState.vue'
 const STATUS_LABEL = { draft: '草稿', raising: '募集中', running: '运行中', paused: '已暂停', offline: '已下线' }
 const REVIEW_LABEL = { none: '未提交', pending: '待审核', approved: '已通过', rejected: '已退回' }
 const VER_LABEL = { none: '未提交', pending: '审核中', verified: '已认证', rejected: '已驳回' }
+const RISK_LABEL = { low: '低风险', medium: '中风险', high: '高风险' }
+const AMOUNT_RE = /^\d+(\.\d{1,8})?$/
 const REVIEW_ACTION = {
   submit: '提交审核',
   approve: '平台通过',
@@ -370,6 +427,8 @@ const loading = ref(true)
 const saving = ref(false)
 
 const dlg = ref(false)
+const step = ref(0)
+const agreed = ref(false)
 const emptyForm = () => ({
   id: null,
   name: '',
@@ -436,6 +495,8 @@ function payload() {
 
 function openCreate() {
   Object.assign(form, emptyForm())
+  step.value = 0
+  agreed.value = false
   dlg.value = true
 }
 
@@ -460,7 +521,65 @@ function openEdit(row) {
     tagsText: (row.tags || []).join(', '),
     version: row.version || 1,
   })
+  step.value = 0
+  agreed.value = false
   dlg.value = true
+}
+
+function brokerName(id) {
+  if (!id) return ''
+  return brokers.value.find((b) => b.id === id)?.name || ''
+}
+
+/** 分步校验：返回 false 时停在当前步（save 时用到未通过的步号）。 */
+function validateStep(i) {
+  if (i === 0) {
+    if (!form.name.trim()) {
+      ElMessage.warning('请填写信号名称')
+      return false
+    }
+    const url = (form.pamm_url || '').trim()
+    if (url && !/^https?:\/\//i.test(url)) {
+      ElMessage.warning('PAMM 链接必须以 http:// 或 https:// 开头')
+      return false
+    }
+    const hasBroker = !!form.broker_id
+    const hasMaster = !!(form.master_account || '').trim()
+    if (hasBroker !== hasMaster) {
+      ElMessage.warning('所属券商与 master 账户需成对填写（或都留空，草稿阶段可稍后补）')
+      return false
+    }
+  }
+  if (i === 1) {
+    if (!form.summary.trim()) {
+      ElMessage.warning('请填写一句话简介（广场卡片展示，提交审核前必填）')
+      return false
+    }
+  }
+  if (i === 2) {
+    if (!AMOUNT_RE.test(String(form.min_follow_amount ?? '').trim())) {
+      ElMessage.warning('最低跟随金额需为非负数字，最多 8 位小数')
+      return false
+    }
+    if (!AMOUNT_RE.test(String(form.base_capital ?? '').trim())) {
+      ElMessage.warning('基准资金需为非负数字，最多 8 位小数')
+      return false
+    }
+    if (!agreed.value) {
+      ElMessage.warning('请先勾选合规承诺（无收益承诺 / 分成由平台定 / 可暂停下架）')
+      return false
+    }
+  }
+  return true
+}
+
+function nextStep() {
+  if (!validateStep(step.value)) return
+  step.value += 1
+}
+
+function prevStep() {
+  if (step.value > 0) step.value -= 1
 }
 
 async function load() {
@@ -482,11 +601,14 @@ async function load() {
 }
 
 async function save() {
-  const p = payload()
-  if (!p.name) {
-    ElMessage.warning('请填写信号名称')
-    return
+  // 全量校验（用户可能来回改过前面的步骤）：失败就跳回第一个有问题的步骤
+  for (let i = 0; i <= 2; i += 1) {
+    if (!validateStep(i)) {
+      step.value = i
+      return
+    }
   }
+  const p = payload()
   saving.value = true
   try {
     if (form.id) await api.patch(`/my/signals/${form.id}`, p)
@@ -736,9 +858,87 @@ onMounted(load)
   font-weight: 600;
 }
 
+.wiz-steps {
+  margin-bottom: var(--sp-4);
+}
+
+.wiz-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.wiz-nav {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.wiz-summary {
+  padding: 12px 14px;
+  margin-bottom: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.sm-head {
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.sm-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px var(--sp-3);
+  margin: 0;
+}
+
+.sm-list > div {
+  min-width: 0;
+}
+
+.sm-list dt {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.sm-list dd {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.sm-url {
+  word-break: break-all;
+}
+
+.agree-box {
+  display: flex;
+  align-items: flex-start;
+  line-height: 1.6;
+  white-space: normal;
+}
+
+.agree-box :deep(.el-checkbox__label) {
+  white-space: normal;
+  line-height: 1.6;
+}
+
 @media (max-width: 768px) {
   .grid2 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sm-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wiz-foot {
+    flex-wrap: wrap;
   }
 }
 </style>

@@ -29,6 +29,7 @@ const routes = [
       { path: 'tenant/overview', component: () => import('./views/tenant/Overview.vue'), meta: { roles: ['tenant_leader'], title: '子端概览' } },
       { path: 'tenant/catalog', component: () => import('./views/CatalogPublic.vue'), meta: { roles: ['tenant_leader'], title: '支持的券商与交易所' } },
       { path: 'tenant/signals', component: () => import('./views/SignalSquare.vue'), meta: { roles: ['tenant_leader'], title: '信号源广场' } },
+      { path: 'tenant/team-signals', component: () => import('./views/tenant/TenantSignals.vue'), meta: { roles: ['tenant_leader'], title: '团队信号' } },
       { path: 'tenant/members', component: () => import('./views/tenant/Members.vue'), meta: { roles: ['tenant_leader'], title: '归属树' } },
       { path: 'tenant/accounts', component: () => import('./views/tenant/Accounts.vue'), meta: { roles: ['tenant_leader'], title: '交易账户' } },
       { path: 'tenant/settlements', component: () => import('./views/tenant/Settlements.vue'), meta: { roles: ['tenant_leader'], title: '结算接入' } },
