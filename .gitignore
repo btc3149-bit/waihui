@@ -34,7 +34,7 @@ backups/
 .wrangler/
 
 # e2e 产物（截图/report.json/serve.log）
-scripts/e2e/.out/
+scripts/e2e/out/
 
 # 本地 AI 助手工作目录（记忆/草稿，不入公开仓库）
 .workbuddy/

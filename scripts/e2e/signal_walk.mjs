@@ -32,7 +32,7 @@ const PASS = {
   m2: 'member-pass1',
   leader: 'leader-pass1',
 }
-const SHOTS = process.env.E2E_SHOTS || path.join(HERE, '.out', 'shots')
+const SHOTS = process.env.E2E_SHOTS || path.join(HERE, 'out', 'shots')
 fs.mkdirSync(SHOTS, { recursive: true })
 
 const results = []

@@ -6,7 +6,7 @@
     E2E_DB           隔离库名（默认 forex_ui_e2e_sig）
     E2E_PORT         e2e 服务端口（默认 8010）
     E2E_SITE         走查目标（默认 http://127.0.0.1:<E2E_PORT>）
-    E2E_SHOTS        截图/报告目录（默认 scripts/e2e/.out/shots）
+    E2E_SHOTS        截图/报告目录（默认 scripts/e2e/out/shots）
     E2E_ADMIN_PASS   超管口令（默认取 ADMIN_PASSWORD，环境变量或 backend/.env）
     E2E_SKIP_RESET=1 跳过 reset（复用已建好的隔离库，只跑走查）
 退出码：走查失败（有 FAIL 步骤 / pageError / 5xx）非 0。
@@ -22,7 +22,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BACKEND = Path(os.environ.get("FOREX_BACKEND") or HERE.parents[1] / "backend")
-OUT = HERE / ".out"
+OUT = HERE / "out"
 DB = os.environ.get("E2E_DB", "forex_ui_e2e_sig")
 PORT = os.environ.get("E2E_PORT", "8010")
 SITE = os.environ.get("E2E_SITE", f"http://127.0.0.1:{PORT}")

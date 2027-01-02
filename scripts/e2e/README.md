@@ -28,7 +28,7 @@ env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u al
 → 起 `serve.py`（8010，托管 `frontend/dist`）→ 等 `/health` → `fixtures.py`（真实 HTTP API 造租户/团队长/两个会员/接入实例）
 → `node signal_walk.mjs` 走查 → 收尾停服务。退出码：有 FAIL 步骤 / pageError / 5xx 非 0。
 
-产物在 `scripts/e2e/.out/`（已 gitignore）：`shots/report.json`（55 步逐条结果 + pageErrors / net500 / consoleErrors）与 `*.png` 截图、`serve.log`。
+产物在 `scripts/e2e/out/`（已 gitignore）：`shots/report.json`（55 步逐条结果 + pageErrors / net500 / consoleErrors）与 `*.png` 截图、`serve.log`。
 
 环境变量：
 
@@ -37,7 +37,7 @@ env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u al
 | `E2E_DB` | `forex_ui_e2e_sig` | 隔离库名（DROP/CREATE 只作用在它身上） |
 | `E2E_PORT` | `8010` | e2e 服务端口 |
 | `E2E_SITE` | `http://127.0.0.1:8010` | 走查目标 |
-| `E2E_SHOTS` | `scripts/e2e/.out/shots` | 截图/报告目录 |
+| `E2E_SHOTS` | `scripts/e2e/out/shots` | 截图/报告目录 |
 | `E2E_ADMIN_PASS` | 取 `ADMIN_PASSWORD` | 超管口令（不落盘） |
 | `E2E_SKIP_RESET=1` | — | 复用已建好的隔离库，只起服务跑走查 |
 
@@ -74,7 +74,7 @@ cd scripts/e2e && E2E_ADMIN_PASS="$(grep '^ADMIN_PASSWORD=' ../../backend/.env |
 
 `.github/workflows/ci.yml` → `e2e` job：postgres:15 服务 + Python 3.12 + Node 20 + 构建 `frontend`
 + `scripts/e2e` `npm ci` + `npx playwright install --with-deps chromium` + `python scripts/e2e/run.py`；
-`always()` 上传 `scripts/e2e/.out/`（`e2e-report`，保留 7 天）。CI 无 `backend/.env`，全部走 job env
+`always()` 上传 `scripts/e2e/out/`（`e2e-report`，保留 7 天）。CI 无 `backend/.env`，全部走 job env
 （`DATABASE_URL` / `DATABASE_APP_URL` / `FOREX_APP_PASSWORD` / `ADMIN_PASSWORD` …，脚本已改成 `.env` 可选）。
 
 ## 清理
