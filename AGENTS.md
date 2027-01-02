@@ -48,6 +48,7 @@
 
 - 拍板稿：`docs/信号源-多券商接入-采集开放跟单收口-方案.md`（三口径：收入公式不变、比例不分档、榜单与分成解耦）。
 - P2 立项（扩展采集面与转化）：`docs/P2-扩展采集面与转化-立项.md`（P2-1 漏斗埋点 → P2-2 cTrader → P2-3 MT4/MetaApi 等预算 → P2-4 Myfxbook 快照；外部依赖决策清单见立项 §8）。
+- P2-1 已上线（2027-01-02，commit `49c13cf`）：`signal_events` append-only 埋点表（RLS 仅 SELECT+INSERT；唯一约束 signal+event+session_hash+day 幂等去重）；`POST /catalog/signals/events` 批量上报（≤50 条，session_id 只留 sha256 前 16 位，super_admin 直接跳过不落库）；`GET /platform/funnels?period=YYYY-MM` 漏斗（groups=partner/non_partner + totals，比率分母 0 取 0，纯函数 `engine/funnel.py`）；前端 `tracking.js` fire-and-forget（sendBeacon 语义用 fetch keepalive），广场曝光/详情访问/PAMM 跟单点击/非合作「合作开户咨询」点击四类事件；全局报表新增「转化漏斗」区块。super_admin 浏览永不计入漏斗。
 - `Broker.is_partner`（默认 False）：合作券商才参与跟单分成；首批三家（ecmarkets/dooprime/zfx）为合作券商，新登记券商默认「仅业绩采集」。生产库已 ALTER 加列（后续新环境靠 create_all）。
 - `generate_signal_shares` 跳过非合作券商（未结算行清理；is_partner 改回 true 后重新生成）；月结同步遵守。
 - 目录投影：`_broker_brief` 带 `is_partner`；`_signal_out` 带 `followable`（绑定券商 is_partner）。前端：超管目录页合作/仅采集标记、广场「仅业绩展示」徽章、详情页非合作券商警示条 + PAMM 跟单按钮收口。
